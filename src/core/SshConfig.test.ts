@@ -1,0 +1,98 @@
+import { BunFileSystem, BunPath } from "@effect/platform-bun"
+import { assert, describe, it } from "@effect/vitest"
+import { Effect, FileSystem, Layer } from "effect"
+import { renderSshConfig, SshConfig } from "./SshConfig.ts"
+
+const access = { host: "203.0.113.10", port: 22001, user: "user", hostKey: "ssh-ed25519 HOSTKEY" }
+
+describe("renderSshConfig", () => {
+  it("pins the host key under the alias and uses only our identity", () => {
+    const text = renderSshConfig({
+      alias: "berth-boat-bx_aaaaaaaa",
+      access,
+      identityFile: "/home/me/.ssh/id_ed25519",
+      knownHostsFile: "/home/me/.ssh/berth/berth-boat-bx_aaaaaaaa.known_hosts"
+    })
+    assert.strictEqual(
+      text,
+      [
+        "Host berth-boat-bx_aaaaaaaa",
+        "  HostName 203.0.113.10",
+        "  Port 22001",
+        "  User user",
+        "  IdentityFile \"/home/me/.ssh/id_ed25519\"",
+        "  IdentitiesOnly yes",
+        "  HostKeyAlias berth-boat-bx_aaaaaaaa",
+        "  UserKnownHostsFile \"/home/me/.ssh/berth/berth-boat-bx_aaaaaaaa.known_hosts\"",
+        "  StrictHostKeyChecking yes",
+        ""
+      ].join("\n")
+    )
+  })
+})
+
+const tempLayer = Effect.gen(function*() {
+  const fs = yield* FileSystem.FileSystem
+  const dir = yield* fs.makeTempDirectoryScoped()
+  yield* fs.writeFileString(`${dir}/id_test.pub`, "ssh-ed25519 PUBKEY me@mac\n")
+  return { dir, layer: SshConfig.layer({ dir: `${dir}/berth`, identityFile: `${dir}/id_test` }) }
+})
+
+const platform = Layer.mergeAll(BunFileSystem.layer, BunPath.layer)
+
+describe("SshConfig", () => {
+  it.effect("reads the public key next to the identity file", () =>
+    Effect.gen(function*() {
+      const { layer } = yield* tempLayer
+      const key = yield* SshConfig.use((ssh) => ssh.publicKey).pipe(Effect.provide(layer))
+      assert.strictEqual(key, "ssh-ed25519 PUBKEY me@mac")
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
+  it.effect("a missing public key is SshSetupFailed", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      const error = yield* SshConfig.use((ssh) => ssh.publicKey).pipe(
+        Effect.provide(SshConfig.layer({ dir: `${dir}/berth`, identityFile: `${dir}/missing` })),
+        Effect.flip
+      )
+      assert.strictEqual(error._tag, "SshSetupFailed")
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
+  it.effect("writes the config and known_hosts, private to the user", () =>
+    Effect.gen(function*() {
+      const { dir, layer } = yield* tempLayer
+      const fs = yield* FileSystem.FileSystem
+      const target = yield* SshConfig.use((ssh) =>
+        ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, access)).pipe(Effect.provide(layer))
+      assert.strictEqual(target.alias, "berth-boat-bx_aaaaaaaa")
+      assert.strictEqual(target.configFile, `${dir}/berth/berth-boat-bx_aaaaaaaa.conf`)
+      const config = yield* fs.readFileString(target.configFile)
+      assert.include(config, "HostName 203.0.113.10")
+      const known = yield* fs.readFileString(`${dir}/berth/berth-boat-bx_aaaaaaaa.known_hosts`)
+      assert.strictEqual(known, "berth-boat-bx_aaaaaaaa ssh-ed25519 HOSTKEY\n")
+      const info = yield* fs.stat(target.configFile)
+      assert.strictEqual(info.mode & 0o777, 0o600)
+      const dirInfo = yield* fs.stat(`${dir}/berth`)
+      assert.strictEqual(dirInfo.mode & 0o777, 0o700)
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
+  it.effect("rejects a machine id that could escape the directory", () =>
+    Effect.gen(function*() {
+      const { layer } = yield* tempLayer
+      const error = yield* SshConfig.use((ssh) =>
+        ssh.write({ provider: "boat", id: "../../evil" }, access)).pipe(Effect.provide(layer), Effect.flip)
+      assert.strictEqual(error._tag, "SshSetupFailed")
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
+  it.effect("rejects a host or key with a newline, which would inject ssh options", () =>
+    Effect.gen(function*() {
+      const { layer } = yield* tempLayer
+      const error = yield* SshConfig.use((ssh) =>
+        ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, { ...access, host: "1.2.3.4\n  ProxyCommand evil" })).pipe(
+          Effect.provide(layer),
+          Effect.flip
+        )
+      assert.strictEqual(error._tag, "SshSetupFailed")
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+})

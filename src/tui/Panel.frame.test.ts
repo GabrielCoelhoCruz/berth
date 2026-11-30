@@ -1,0 +1,65 @@
+import { OpenTuiTest } from "@effect/ui-opentui/testing"
+import { assert, describe, it } from "@effect/vitest"
+import { Effect, Layer } from "effect"
+import { makeFakeProvider } from "#core/FakeProvider"
+import { Providers, Sandboxes } from "#core/Sandboxes"
+import { SshConfig } from "#core/SshConfig"
+import type { Machine } from "#domain/Machine"
+import { commandLayers, SshRunner } from "./layers.ts"
+import { PanelNoDeps } from "./Panel.ts"
+
+const machine = (id: string, name: string, status: Machine["status"]): Machine => ({
+  ref: { provider: "fake", id },
+  name,
+  status,
+  providerState: status,
+  createdAt: null,
+  size: "4 vCPU / 8 GB"
+})
+
+const layers = (opened: Array<string>) =>
+  Effect.gen(function*() {
+    const fake = yield* makeFakeProvider([machine("fk_a", "api-refactor", "running"), machine("fk_b", "old-experiment", "stopped")], {
+      transition: "10 millis"
+    })
+    const sandboxes = Sandboxes.layer({ pollEvery: "5 millis", waitAtMost: "2 seconds" }).pipe(
+      Layer.provide(Layer.mergeAll(
+        Providers.layerFrom([fake]),
+        Layer.succeed(SshConfig)({
+          publicKey: Effect.succeed("ssh-ed25519 PUB"),
+          write: (ref) => Effect.succeed({ alias: `berth-fake-${ref.id}`, configFile: `/tmp/${ref.id}.conf` })
+        })
+      ))
+    )
+    const runner = Layer.succeed(SshRunner)({ run: (target) => Effect.sync(() => (opened.push(target.alias), 0)) })
+    return commandLayers.pipe(Layer.provide(Layer.mergeAll(sandboxes, runner)))
+  })
+
+const waitForFrame = (app: { readonly captureFrame: () => string }, text: string) =>
+  Effect.gen(function*() {
+    for (let i = 0; i < 100; i++) {
+      if (app.captureFrame().includes(text)) return app.captureFrame()
+      yield* Effect.sleep("20 millis")
+    }
+    return assert.fail(`frame never showed ${JSON.stringify(text)}:\n${app.captureFrame()}`)
+  })
+
+describe("Panel in a real terminal frame", () => {
+  it.live("lists machines, wakes the stopped one and opens ssh", () =>
+    Effect.gen(function*() {
+      const opened: Array<string> = []
+      const layer = yield* layers(opened)
+      const app = yield* OpenTuiTest.mount(PanelNoDeps.pipe(), {}, { width: 100, height: 20 }).pipe(Effect.provide(layer))
+      const first = yield* waitForFrame(app, "old-experiment")
+      assert.include(first, "api-refactor")
+      assert.include(first, "2 machines · 1 on")
+
+      yield* app.pressKey("j")
+      yield* app.pressKey("w")
+      yield* waitForFrame(app, "old-experiment is running")
+
+      yield* app.pressEnter
+      yield* waitForFrame(app, "ssh to old-experiment ended (exit 0)")
+      assert.deepStrictEqual(opened, ["berth-fake-fk_b"])
+    }).pipe(Effect.scoped))
+})

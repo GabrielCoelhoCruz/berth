@@ -1,0 +1,35 @@
+{
+  "name": "berth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "One panel for your cloud sandboxes (boat, InstaBox). Open any of them right here. Built with Effect and Effect UI.",
+  "bin": { "berth": "./src/cli/main.ts" },
+  "imports": {
+    "#domain/*": "./src/domain/*.ts",
+    "#core/*": "./src/core/*.ts",
+    "#panel/*": "./src/panel/*.ts"
+  },
+  "scripts": {
+    "berth": "bun src/cli/main.ts",
+    "check": "tsc --noEmit",
+    "test": "bun --bun vitest run",
+    "test:watch": "bun --bun vitest"
+  },
+  "dependencies": {
+    "effect": "4.1.7",
+    "@effect/platform-bun": "4.1.7",
+    "@opentui/core": "0.9.9",
+    "@effect/ui": "file:./vendor/effect-ui-2f268dc.tgz",
+    "@effect/ui-opentui": "file:./vendor/effect-ui-opentui-2f268dc.tgz",
+    "@effect/ui-kit": "file:./vendor/effect-ui-kit-2f268dc.tgz",
+    "@effect/ui-devtools": "file:./vendor/effect-ui-devtools-2f268dc.tgz"
+  },
+  "devDependencies": {
+    "@effect/vitest": "4.1.7",
+    "vitest": "5.1.2",
+    "typescript": "7.0.2",
+    "@types/bun": "1.3.14"
+  },
+  "overrides": { "effect": "4.1.7" }
+}

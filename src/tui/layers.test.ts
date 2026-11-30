@@ -1,0 +1,90 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Effect, Layer } from "effect"
+import { ActionNotAllowed, SshSetupFailed } from "#domain/errors"
+import type { Machine } from "#domain/Machine"
+import { Sandboxes } from "#core/Sandboxes"
+import { ChangeMachineState, ListMachines, OpenMachine, PanelMessage } from "#panel/Panel"
+import { commandLayers, SshRunner } from "./layers.ts"
+
+const on: Machine = {
+  ref: { provider: "boat", id: "bx_on" },
+  name: "on",
+  status: "running",
+  providerState: "idle",
+  createdAt: null,
+  size: null
+}
+
+const fakeSandboxes = (overrides: Partial<Sandboxes["Service"]> = {}) =>
+  Layer.succeed(Sandboxes)({
+    listAll: Effect.succeed({ machines: [on], failures: [] }),
+    act: () => Effect.succeed(on),
+    prepareSsh: () => Effect.succeed({ alias: "berth-boat-bx_on", configFile: "/tmp/berth-boat-bx_on.conf" }),
+    ...overrides
+  })
+
+const recordingRunner = (exitCode: number) => {
+  const runs: Array<string> = []
+  const layer = Layer.succeed(SshRunner)({
+    run: (target) => Effect.sync(() => (runs.push(`${target.configFile} ${target.alias}`), exitCode))
+  })
+  return { runs, layer }
+}
+
+const build = (sandboxes: Layer.Layer<Sandboxes>, runner: Layer.Layer<SshRunner>) =>
+  commandLayers.pipe(Layer.provide(Layer.mergeAll(sandboxes, runner)))
+
+describe("ChangeMachineState layer", () => {
+  it.effect("reports success as SucceededChangeMachineState", () =>
+    Effect.gen(function*() {
+      const message = yield* ChangeMachineState.make({ provider: "boat", id: "bx_on", action: "stop" }).effect
+      assert.deepStrictEqual(message, PanelMessage.SucceededChangeMachineState({ ref: { provider: "boat", id: "bx_on" }, action: "stop" }))
+    }).pipe(Effect.provide(build(fakeSandboxes(), recordingRunner(0).layer))))
+
+  it.effect("turns a typed failure into FailedChangeMachineState with a readable line", () =>
+    Effect.gen(function*() {
+      const message = yield* ChangeMachineState.make({ provider: "boat", id: "bx_on", action: "resume" }).effect
+      assert.deepStrictEqual(message, PanelMessage.FailedChangeMachineState({
+        ref: { provider: "boat", id: "bx_on" },
+        action: "resume",
+        message: "bx_on: cannot resume (sandbox_stopping)"
+      }))
+    }).pipe(Effect.provide(build(
+      fakeSandboxes({ act: (ref, action) => Effect.fail(new ActionNotAllowed({ ref, action, detail: "sandbox_stopping" })) }),
+      recordingRunner(0).layer
+    ))))
+})
+
+describe("OpenMachine layer", () => {
+  it.effect("prepares ssh, runs it and reports the exit code", () => {
+    const runner = recordingRunner(130)
+    return Effect.gen(function*() {
+      const message = yield* OpenMachine.make({ provider: "boat", id: "bx_on" }).effect
+      assert.deepStrictEqual(message, PanelMessage.SucceededOpenMachine({ ref: { provider: "boat", id: "bx_on" }, exitCode: 130 }))
+      assert.deepStrictEqual(runner.runs, ["/tmp/berth-boat-bx_on.conf berth-boat-bx_on"])
+    }).pipe(Effect.provide(build(fakeSandboxes(), runner.layer)))
+  })
+
+  it.effect("does not run ssh when the setup fails", () => {
+    const runner = recordingRunner(0)
+    return Effect.gen(function*() {
+      const message = yield* OpenMachine.make({ provider: "boat", id: "bx_on" }).effect
+      assert.deepStrictEqual(message, PanelMessage.FailedOpenMachine({
+        ref: { provider: "boat", id: "bx_on" },
+        message: "bx_on: ssh setup failed (machine_not_running)"
+      }))
+      assert.deepStrictEqual(runner.runs, [])
+    }).pipe(Effect.provide(build(
+      fakeSandboxes({ prepareSsh: (ref) => Effect.fail(new SshSetupFailed({ ref, detail: "machine_not_running" })) }),
+      runner.layer
+    )))
+  })
+})
+
+describe("ListMachines layer", () => {
+  it.effect("returns the snapshot of every provider", () =>
+    Effect.gen(function*() {
+      const snapshot = yield* ListMachines.use((fetch) => fetch({}))
+      assert.deepStrictEqual(snapshot.machines.map((m) => m.ref.id), ["bx_on"])
+    }).pipe(Effect.provide(build(fakeSandboxes(), recordingRunner(0).layer))))
+})

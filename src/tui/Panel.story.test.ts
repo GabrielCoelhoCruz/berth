@@ -1,0 +1,159 @@
+import { Component } from "@effect/ui"
+import { OpenTuiCommand } from "@effect/ui-opentui"
+import { Story } from "@effect/ui/testing"
+import { assert, describe, it } from "@effect/vitest"
+import { Effect } from "effect"
+import type { Machine } from "#domain/Machine"
+import type { Snapshot } from "#core/Sandboxes"
+import { ChangeMachineState, OpenMachine, PanelMessage, type PanelModel, RefreshMachines } from "#panel/Panel"
+import { PanelNoDeps } from "./Panel.ts"
+
+const machine = (id: string, status: Machine["status"]): Machine => ({
+  ref: { provider: "boat", id },
+  name: `name-${id}`,
+  status,
+  providerState: status,
+  createdAt: null,
+  size: null
+})
+
+const snapshot: Snapshot = {
+  machines: [machine("bx_on", "running"), machine("bx_off", "stopped")],
+  failures: []
+}
+
+const start: PanelModel = { selected: null, pending: [], confirmStop: null, notice: null }
+
+const loaded = () =>
+  Effect.map(Story.make(PanelNoDeps, {}), (s) => s.given(start, { machines: snapshot }))
+
+describe("Panel selection", () => {
+  it.effect("starts on the first machine and moves within the list", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.MovedSelection({ delta: 1 }))
+      assert.deepStrictEqual(s.model.selected, { provider: "boat", id: "bx_off" })
+      s.send(PanelMessage.MovedSelection({ delta: 5 }))
+      assert.deepStrictEqual(s.model.selected, { provider: "boat", id: "bx_off" })
+      s.send(PanelMessage.MovedSelection({ delta: -9 }))
+      assert.deepStrictEqual(s.model.selected, { provider: "boat", id: "bx_on" })
+    }))
+})
+
+describe("Panel actions", () => {
+  it.effect("resume on a stopped machine marks it pending and runs ChangeMachineState", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.MovedSelection({ delta: 1 }))
+      s.send(PanelMessage.PressedResume())
+      assert.deepStrictEqual(s.model.pending, [{ ref: { provider: "boat", id: "bx_off" }, action: "resume" }])
+      s.expectExact(ChangeMachineState)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { provider: "boat", id: "bx_off", action: "resume" })
+      s.resolve(ChangeMachineState, PanelMessage.SucceededChangeMachineState({ ref: { provider: "boat", id: "bx_off" }, action: "resume" }))
+      assert.deepStrictEqual(s.model.pending, [])
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "name-bx_off is running" })
+    }))
+
+  it.effect("resume on a running machine only says so", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedResume())
+      s.expectNone()
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "name-bx_on is already running" })
+    }))
+
+  it.effect("stop asks first, and runs only after the confirmation", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedStop())
+      s.expectNone()
+      assert.deepStrictEqual(s.model.confirmStop, { provider: "boat", id: "bx_on" })
+      s.send(PanelMessage.PressedConfirm())
+      assert.strictEqual(s.model.confirmStop, null)
+      s.expectExact(ChangeMachineState)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { provider: "boat", id: "bx_on", action: "stop" })
+      s.resolve(ChangeMachineState, PanelMessage.FailedChangeMachineState({
+        ref: { provider: "boat", id: "bx_on" },
+        action: "stop",
+        message: "bx_on: cannot stop (sandbox_stopping)"
+      }))
+      assert.deepStrictEqual(s.model.pending, [])
+      assert.deepStrictEqual(s.model.notice, { kind: "error", text: "bx_on: cannot stop (sandbox_stopping)" })
+    }))
+
+  it.effect("Escape closes the stop confirmation without stopping", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedStop()).send(PanelMessage.PressedEscape())
+      assert.strictEqual(s.model.confirmStop, null)
+      s.expectNone()
+    }))
+
+  it.effect("Escape cancels the action in flight on the selected machine", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedResume())
+      s.send(PanelMessage.PressedEscape())
+      assert.deepStrictEqual(s.interrupted.map((c) => c.args), [{ provider: "boat", id: "bx_off", action: "resume" }])
+      assert.deepStrictEqual(s.model.pending, [])
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "cancelled resume of name-bx_off" })
+    }))
+
+  it.effect("a second action on a busy machine is refused", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedResume())
+      s.send(PanelMessage.PressedResume())
+      assert.strictEqual(s.pending.length, 1)
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "name-bx_off is busy: resume" })
+      s.send(PanelMessage.PressedEscape())
+    }))
+})
+
+describe("Panel open", () => {
+  it.effect("open runs OpenMachine and reports how ssh ended", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedOpen())
+      s.expectExact(OpenMachine)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { provider: "boat", id: "bx_on" })
+      s.resolve(OpenMachine, PanelMessage.SucceededOpenMachine({ ref: { provider: "boat", id: "bx_on" }, exitCode: 0 }))
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "ssh to name-bx_on ended (exit 0)" })
+    }))
+
+  it.effect("a failed open shows the reason", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedOpen())
+      s.resolve(OpenMachine, PanelMessage.FailedOpenMachine({ ref: { provider: "boat", id: "bx_on" }, message: "bx_on: ssh setup failed (machine_not_running)" }))
+      assert.deepStrictEqual(s.model.notice, { kind: "error", text: "bx_on: ssh setup failed (machine_not_running)" })
+    }))
+})
+
+describe("Panel keys with no machine", () => {
+  it.effect("actions do nothing while the list is empty", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(PanelNoDeps, {})
+      s.given(start, { machines: { machines: [], failures: [] } })
+      s.send(PanelMessage.PressedResume()).send(PanelMessage.PressedOpen()).send(PanelMessage.PressedStop())
+      s.expectNone()
+      assert.strictEqual(s.model.confirmStop, null)
+    }))
+})
+
+describe("Panel refresh and quit", () => {
+  it.effect("r refreshes the list", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedRefresh())
+      s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
+    }))
+
+  it.effect("q quits", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedQuit())
+      s.expectExact(OpenTuiCommand.quit())
+      s.resolve(OpenTuiCommand.quit(), Component.noop)
+    }))
+})
