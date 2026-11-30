@@ -123,6 +123,17 @@ describe("Panel actions", () => {
       s.resolve(OpenMachine, PanelMessage.SucceededOpenMachine({ ref: { provider: "boat", id: "bx_on" }, exitCode: 0 }))
     }))
 
+  it.effect("Escape cancels an open whose row left the list, so it cannot block other opens", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedOpen())
+      s.loaded("machines", { machines: [machine("bx_off", "stopped")], failures: [{ provider: "boat", message: "boat: HTTP 503" }] })
+      s.send(PanelMessage.PressedEscape())
+      assert.deepStrictEqual(s.interrupted.map((c) => c.args), [{ provider: "boat", id: "bx_on" }])
+      assert.deepStrictEqual(s.model.pending, [])
+      s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
+    }))
+
   it.effect("a result clears only its own pending action", () =>
     Effect.gen(function*() {
       const s = yield* loaded()

@@ -33,7 +33,7 @@ op run --env-file=.env.op -- bun run berth
 | Enter / o | Open `ssh` here (wakes the machine first) |
 | w | Wake (resume) |
 | s, then y | Stop. boat keeps the disk unless the sandbox was created with snapshots off. |
-| Esc | Cancel the action in flight, or close the question |
+| Esc | Close the question, or stop waiting for the action in flight. The provider may still finish an action it accepted. |
 | r | Refresh |
 | q | Quit |
 

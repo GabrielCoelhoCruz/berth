@@ -150,6 +150,14 @@ export const panelUpdate = {
   PressedEscape: PanelDef.update("PressedEscape", ($) => {
     if ($.model.confirmStop !== null) return $.evolve({ confirmStop: null })
     const machines = machinesOf($.queries)
+    // An open whose row left the list (its provider failed) would block every
+    // other open, and no row can be selected to cancel it. Escape cancels it.
+    const orphan = $.model.pending.find((p) => p.action === "open" && !machines.some((m) => sameRef(m.ref, p.ref)))
+    if (orphan !== undefined) {
+      return $.evolve({ pending: withoutPending(orphan.ref, "open"), notice: info(`cancelled ssh to ${orphan.ref.id}`) })
+        .run(Command.interrupt(OpenMachine, orphan.ref))
+        .run(RefreshMachines.make())
+    }
     const machine = selectedMachine($.model, machines)
     if (machine === undefined) return $.evolve({ notice: null })
     const busy = pendingOn($.model, machine.ref)

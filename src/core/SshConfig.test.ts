@@ -122,4 +122,19 @@ describe("SshConfig", () => {
       )
       assert.strictEqual(error._tag, "SshSetupFailed")
     }).pipe(Effect.scoped, Effect.provide(platform)))
+
+  it.effect("a new host key gets its own known_hosts file, so an old config never pairs with it", () =>
+    Effect.gen(function*() {
+      const { dir, layer } = yield* tempLayer
+      const fs = yield* FileSystem.FileSystem
+      const write = (hostKey: string) =>
+        SshConfig.use((ssh) => ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, { ...access, hostKey })).pipe(Effect.provide(layer))
+      yield* write("ssh-ed25519 FIRSTKEYFIRSTKEY")
+      const target = yield* write("ssh-ed25519 SECONDKEYSECONDKEY")
+      const config = yield* fs.readFileString(target.configFile)
+      const known = /UserKnownHostsFile "([^"]+)"/.exec(config)?.[1] ?? ""
+      assert.strictEqual(yield* fs.readFileString(known), "berth-boat-bx_aaaaaaaa ssh-ed25519 SECONDKEYSECONDKEY\n")
+      const files = (yield* fs.readDirectory(`${dir}/berth`)).filter((f) => f.endsWith(".known_hosts"))
+      assert.strictEqual(files.length, 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)))
 })

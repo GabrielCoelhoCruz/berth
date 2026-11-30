@@ -71,4 +71,18 @@ describe("SshRunner", () => {
       assert.include(process.listeners("SIGINT"), listener)
       process.off("SIGINT", listener)
     }))
+
+  it.live("a terminal that cannot come back is SshSetupFailed, not a quiet success", () =>
+    Effect.gen(function*() {
+      const runner = makeSshRunner({
+        binary: fakeSsh(0),
+        handoff: {
+          suspend: () => Promise.resolve(),
+          resume: () => Promise.reject(new Error("raw mode"))
+        }
+      })
+      const error = yield* Effect.flip(runner.run(ref, target))
+      assert.strictEqual(error._tag, "SshSetupFailed")
+      assert.include(error._tag === "SshSetupFailed" ? error.detail : "", "restore the terminal")
+    }))
 })

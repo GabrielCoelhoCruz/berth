@@ -81,9 +81,10 @@ export class Sandboxes extends Context.Service<Sandboxes, {
                 const answer = yield* Effect.result(provider.get(ref.id))
                 if (answer._tag === "Failure") {
                   const failure = answer.failure
-                  if (failure._tag !== "RateLimited" && failure._tag !== "ProviderUnavailable") {
-                    return yield* Effect.fail(failure)
-                  }
+                  // Retry only what may pass: a rate limit, no answer, or a 5xx. A 4xx is a refusal.
+                  const temporary = failure._tag === "RateLimited" ||
+                    (failure._tag === "ProviderUnavailable" && (failure.status === 0 || failure.status >= 500))
+                  if (!temporary) return yield* Effect.fail(failure)
                   const wait = failure._tag === "RateLimited" && failure.retryAfterMs !== null
                     ? Duration.millis(failure.retryAfterMs)
                     : Duration.fromInputUnsafe(options.pollEvery)

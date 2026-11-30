@@ -62,6 +62,10 @@ export const makeSshRunner = (options: { readonly binary?: string; readonly hand
     const ssh = Effect.scoped(Effect.andThen(shieldSigint, spawnSsh(binary, ref, target)))
     const handoff = options.handoff
     if (handoff === undefined) return terminal.withPermit(ssh)
+    // The release always tries to resume, even after a failure or an interrupt.
+    // A resume error is kept and reported after it, because a panel with no
+    // keyboard must not look like a clean ssh exit.
+    let resumeError: unknown = undefined
     return terminal.withPermit(
       Effect.acquireUseRelease(
         Effect.tryPromise({
@@ -69,8 +73,16 @@ export const makeSshRunner = (options: { readonly binary?: string; readonly hand
           catch: (cause) => new SshSetupFailed({ ref, detail: `cannot free the terminal: ${String(cause)}` })
         }),
         () => ssh,
-        // The panel must come back even if ssh failed. A resume error has nowhere useful to go.
-        () => Effect.ignore(Effect.tryPromise(() => handoff.resume()))
+        () =>
+          Effect.tryPromise(() => handoff.resume()).pipe(
+            Effect.catch((error) => Effect.sync(() => (resumeError = error)))
+          )
+      ).pipe(
+        Effect.flatMap((exitCode) =>
+          resumeError === undefined
+            ? Effect.succeed(exitCode)
+            : Effect.fail(new SshSetupFailed({ ref, detail: `cannot restore the terminal: ${String(resumeError)}` }))
+        )
       )
     )
   }
@@ -83,7 +95,18 @@ export const SshRunnerPlain = Layer.sync(SshRunner)(() => makeSshRunner({}))
 // For the panel: hand the terminal to ssh, then take it back.
 export const SshRunnerOpenTui = (renderer: OT.CliRenderer) =>
   Layer.sync(SshRunner)(() =>
-    makeSshRunner({ handoff: { suspend: () => renderer.suspend(), resume: () => renderer.resume() } })
+    makeSshRunner({
+      handoff: {
+        suspend: () => renderer.suspend(),
+        // A renderer that cannot resume has no keyboard. Close the panel and say why.
+        resume: () =>
+          renderer.resume().catch((error: unknown) => {
+            renderer.destroy()
+            process.stderr.write(`berth: could not restore the terminal after ssh: ${String(error)}\n`)
+            throw error
+          })
+      }
+    })
   )
 
 const ChangeMachineStateLive = ChangeMachineState.toLayer(

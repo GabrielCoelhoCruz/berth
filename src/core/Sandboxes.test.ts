@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
-import { ProviderAuthFailed, RateLimited } from "#domain/errors"
+import { ProviderAuthFailed, ProviderUnavailable, RateLimited } from "#domain/errors"
 import type { Machine } from "#domain/Machine"
 import { makeFakeProvider } from "./FakeProvider.ts"
 import type { ProviderShape } from "./Provider.ts"
@@ -124,6 +124,23 @@ describe("Sandboxes.act", () => {
       const result = yield* Fiber.join(fiber)
       assert.strictEqual(result.status, "running")
       assert.isAtLeast(gets, 3)
+    }))
+
+  it.effect("a refusal while polling fails at once with its reason", () =>
+    Effect.gen(function*() {
+      const fake = yield* makeFakeProvider([machine("f1", "stopped")], { transition: "3 seconds" })
+      let gets = 0
+      const refusing: ProviderShape = {
+        ...fake,
+        get: () => (gets++, Effect.fail(new ProviderUnavailable({ provider: "fake", status: 403, detail: "api_key_action_forbidden" })))
+      }
+      const { layer } = setup([refusing])
+      const error = yield* Sandboxes.use((s) => s.act({ provider: "fake", id: "f1" }, "resume")).pipe(
+        Effect.provide(layer),
+        Effect.flip
+      )
+      assert.strictEqual(error._tag, "ProviderUnavailable")
+      assert.strictEqual(gets, 1)
     }))
 
   it.effect("stops waiting at once when the machine goes to error", () =>
