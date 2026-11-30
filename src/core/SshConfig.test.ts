@@ -70,7 +70,9 @@ describe("SshConfig", () => {
       assert.strictEqual(target.configFile, `${dir}/berth/berth-boat-bx_aaaaaaaa.conf`)
       const config = yield* fs.readFileString(target.configFile)
       assert.include(config, "HostName 203.0.113.10")
-      const known = yield* fs.readFileString(`${dir}/berth/berth-boat-bx_aaaaaaaa.known_hosts`)
+      const pin = /UserKnownHostsFile "([^"]+)"/.exec(config)?.[1] ?? ""
+      assert.match(pin, /^.+\/berth\/berth-boat-bx_aaaaaaaa\.[0-9a-f]{12}\.known_hosts$/)
+      const known = yield* fs.readFileString(pin)
       assert.strictEqual(known, "berth-boat-bx_aaaaaaaa ssh-ed25519 HOSTKEY\n")
       const info = yield* fs.stat(target.configFile)
       assert.strictEqual(info.mode & 0o777, 0o600)
@@ -123,18 +125,30 @@ describe("SshConfig", () => {
       assert.strictEqual(error._tag, "SshSetupFailed")
     }).pipe(Effect.scoped, Effect.provide(platform)))
 
-  it.effect("a new host key gets its own known_hosts file, so an old config never pairs with it", () =>
+  it.effect("a new host key gets its own pin file, and the old config keeps its old pin", () =>
     Effect.gen(function*() {
       const { dir, layer } = yield* tempLayer
       const fs = yield* FileSystem.FileSystem
-      const write = (hostKey: string) =>
-        SshConfig.use((ssh) => ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, { ...access, hostKey })).pipe(Effect.provide(layer))
-      yield* write("ssh-ed25519 FIRSTKEYFIRSTKEY")
-      const target = yield* write("ssh-ed25519 SECONDKEYSECONDKEY")
-      const config = yield* fs.readFileString(target.configFile)
-      const known = /UserKnownHostsFile "([^"]+)"/.exec(config)?.[1] ?? ""
-      assert.strictEqual(yield* fs.readFileString(known), "berth-boat-bx_aaaaaaaa ssh-ed25519 SECONDKEYSECONDKEY\n")
-      const files = (yield* fs.readDirectory(`${dir}/berth`)).filter((f) => f.endsWith(".known_hosts"))
-      assert.strictEqual(files.length, 1)
+      const write = (host: string, hostKey: string) =>
+        SshConfig.use((ssh) => ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, { ...access, host, hostKey })).pipe(Effect.provide(layer))
+      const pinOf = (config: string) => /UserKnownHostsFile "([^"]+)"/.exec(config)?.[1] ?? ""
+
+      const first = yield* write("198.51.100.1", "ssh-ed25519 FIRSTKEYFIRSTKEY")
+      const oldConfig = yield* fs.readFileString(first.configFile)
+      const oldPin = pinOf(oldConfig)
+
+      yield* write("198.51.100.2", "ssh-ed25519 SECONDKEYSECONDKEY")
+      const newConfig = yield* fs.readFileString(first.configFile)
+      const newPin = pinOf(newConfig)
+
+      // Different keys never share a pin file, so a config written before a
+      // crash still points at the key that came with its endpoint.
+      assert.notStrictEqual(newPin, oldPin)
+      assert.include(newConfig, "HostName 198.51.100.2")
+      assert.strictEqual(yield* fs.readFileString(newPin), "berth-boat-bx_aaaaaaaa ssh-ed25519 SECONDKEYSECONDKEY\n")
+      // After a full write, the old pin is cleaned up.
+      assert.isFalse(yield* fs.exists(oldPin))
+      const pins = (yield* fs.readDirectory(`${dir}/berth`)).filter((f) => f.endsWith(".known_hosts"))
+      assert.strictEqual(pins.length, 1)
     }).pipe(Effect.scoped, Effect.provide(platform)))
 })

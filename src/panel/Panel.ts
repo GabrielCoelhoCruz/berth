@@ -140,6 +140,8 @@ export const panelUpdate = {
   PressedConfirm: PanelDef.update("PressedConfirm", ($) => {
     const ref = $.model.confirmStop
     if (ref === null) return $.model
+    // The question is only on screen while its row is. A hidden question stops nothing.
+    if (!machinesOf($.queries).some((m) => sameRef(m.ref, ref))) return $.evolve({ confirmStop: null })
     // Something may have started on this machine while the question was open.
     const busy = pendingOn($.model, ref)
     if (busy !== undefined) return $.evolve({ confirmStop: null, notice: info(`not stopping: ${busy.action} is in progress`) })

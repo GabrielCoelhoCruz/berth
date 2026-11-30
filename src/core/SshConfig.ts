@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { Context, Effect, FileSystem, Layer, Path } from "effect"
 import { type MachineRef } from "#domain/Machine"
 import { SshSetupFailed } from "#domain/errors"
@@ -76,7 +77,10 @@ export class SshConfig extends Context.Service<SshConfig, {
 
             const alias = `berth-${ref.provider}-${ref.id}`
             const configFile = path.join(options.dir, `${alias}.conf`)
-            const knownHostsFile = path.join(options.dir, `${alias}.known_hosts`)
+            // One pin file per host key. A config written before a crash keeps
+            // pointing at the key that came with its own endpoint.
+            const keyId = createHash("sha256").update(access.hostKey).digest("hex").slice(0, 12)
+            const knownHostsFile = path.join(options.dir, `${alias}.${keyId}.known_hosts`)
             const io = (detail: string) => Effect.mapError(() => new SshSetupFailed({ ref, detail }))
 
             // A new directory is private. An existing one keeps its mode: it may be shared.
@@ -99,6 +103,13 @@ export class SshConfig extends Context.Service<SshConfig, {
             yield* writePrivate(
               configFile,
               renderSshConfig({ alias, access, identityFile: options.identityFile, knownHostsFile })
+            )
+            // The config now points at the new pin. Old pins of this alias are unused.
+            const files = yield* fs.readDirectory(options.dir).pipe(Effect.orElseSucceed(() => []))
+            const ours = path.basename(knownHostsFile)
+            yield* Effect.forEach(
+              files.filter((f) => f.startsWith(`${alias}.`) && f.endsWith(".known_hosts") && f !== ours),
+              (f) => Effect.ignore(fs.remove(path.join(options.dir, f)))
             )
             return { alias, configFile } satisfies SshTarget
           })

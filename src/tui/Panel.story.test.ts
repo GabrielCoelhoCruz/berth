@@ -134,6 +134,17 @@ describe("Panel actions", () => {
       s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
     }))
 
+  it.effect("y does not stop a machine whose row left the list", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedStop())
+      s.loaded("machines", { machines: [machine("bx_off", "stopped")], failures: [] })
+      s.send(PanelMessage.PressedConfirm())
+      s.expectNone()
+      assert.strictEqual(s.model.confirmStop, null)
+      assert.deepStrictEqual(s.model.pending, [])
+    }))
+
   it.effect("a result clears only its own pending action", () =>
     Effect.gen(function*() {
       const s = yield* loaded()

@@ -64,27 +64,26 @@ export const makeSshRunner = (options: { readonly binary?: string; readonly hand
     if (handoff === undefined) return terminal.withPermit(ssh)
     // The release always tries to resume, even after a failure or an interrupt.
     // A resume error is kept and reported after it, because a panel with no
-    // keyboard must not look like a clean ssh exit.
-    let resumeError: unknown = undefined
-    return terminal.withPermit(
-      Effect.acquireUseRelease(
-        Effect.tryPromise({
-          try: () => handoff.suspend(),
-          catch: (cause) => new SshSetupFailed({ ref, detail: `cannot free the terminal: ${String(cause)}` })
-        }),
-        () => ssh,
-        () =>
-          Effect.tryPromise(() => handoff.resume()).pipe(
-            Effect.catch((error) => Effect.sync(() => (resumeError = error)))
-          )
-      ).pipe(
+    // keyboard must not look like a clean ssh exit. The state is per run.
+    return terminal.withPermit(Effect.suspend(() => {
+      let resumeError: unknown = undefined
+      const resume = Effect.tryPromise(async () => await handoff.resume()).pipe(
+        Effect.catch((error) => Effect.sync(() => (resumeError = error)))
+      )
+      // A suspend can fail half way, after it already detached the keyboard,
+      // so a failed suspend also tries to resume.
+      const suspend = Effect.tryPromise({
+        try: async () => await handoff.suspend(),
+        catch: (cause) => new SshSetupFailed({ ref, detail: `cannot free the terminal: ${String(cause)}` })
+      }).pipe(Effect.tapError(() => resume))
+      return Effect.acquireUseRelease(suspend, () => ssh, () => resume).pipe(
         Effect.flatMap((exitCode) =>
           resumeError === undefined
             ? Effect.succeed(exitCode)
             : Effect.fail(new SshSetupFailed({ ref, detail: `cannot restore the terminal: ${String(resumeError)}` }))
         )
       )
-    )
+    }))
   }
   return { run }
 }
@@ -93,21 +92,27 @@ export const makeSshRunner = (options: { readonly binary?: string; readonly hand
 export const SshRunnerPlain = Layer.sync(SshRunner)(() => makeSshRunner({}))
 
 // For the panel: hand the terminal to ssh, then take it back.
-export const SshRunnerOpenTui = (renderer: OT.CliRenderer) =>
-  Layer.sync(SshRunner)(() =>
+export const SshRunnerOpenTui = (renderer: OT.CliRenderer) => {
+  // A renderer that cannot give the keyboard back is useless. Close the panel
+  // and say why. `async` also catches a synchronous throw from OpenTUI.
+  const closeOnFailure = (step: string, action: () => Promise<void>) => async () => {
+    try {
+      await action()
+    } catch (error) {
+      if (!renderer.isDestroyed) renderer.destroy()
+      process.stderr.write(`berth: could not ${step} the terminal: ${String(error)}\n`)
+      throw error
+    }
+  }
+  return Layer.sync(SshRunner)(() =>
     makeSshRunner({
       handoff: {
-        suspend: () => renderer.suspend(),
-        // A renderer that cannot resume has no keyboard. Close the panel and say why.
-        resume: () =>
-          renderer.resume().catch((error: unknown) => {
-            renderer.destroy()
-            process.stderr.write(`berth: could not restore the terminal after ssh: ${String(error)}\n`)
-            throw error
-          })
+        suspend: closeOnFailure("free", () => renderer.suspend()),
+        resume: closeOnFailure("restore", () => renderer.resume())
       }
     })
   )
+}
 
 const ChangeMachineStateLive = ChangeMachineState.toLayer(
   Effect.gen(function*() {

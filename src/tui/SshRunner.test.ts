@@ -31,7 +31,7 @@ describe("SshRunner", () => {
       assert.strictEqual(error._tag, "SshSetupFailed")
     }))
 
-  it.live("a renderer that cannot suspend is SshSetupFailed, and ssh does not start", () =>
+  it.live("a renderer that cannot suspend is SshSetupFailed, ssh does not start, and resume is tried", () =>
     Effect.gen(function*() {
       const events: Array<string> = []
       const runner = makeSshRunner({
@@ -43,7 +43,8 @@ describe("SshRunner", () => {
       })
       const error = yield* Effect.flip(runner.run(ref, target))
       assert.strictEqual(error._tag, "SshSetupFailed")
-      assert.deepStrictEqual(events, [])
+      // ssh never started; the runner still tries to give the terminal back.
+      assert.deepStrictEqual(events, ["resume"])
     }))
 
   it.live("two runs at once take the terminal one after the other", () =>
@@ -84,5 +85,36 @@ describe("SshRunner", () => {
       const error = yield* Effect.flip(runner.run(ref, target))
       assert.strictEqual(error._tag, "SshSetupFailed")
       assert.include(error._tag === "SshSetupFailed" ? error.detail : "", "restore the terminal")
+    }))
+
+  it.live("a suspend that fails half way still tries to give the terminal back", () =>
+    Effect.gen(function*() {
+      const events: Array<string> = []
+      const runner = makeSshRunner({
+        binary: fakeSsh(0),
+        handoff: {
+          suspend: () => (events.push("suspend"), Promise.reject(new Error("half way"))),
+          resume: () => (events.push("resume"), Promise.resolve())
+        }
+      })
+      const error = yield* Effect.flip(runner.run(ref, target))
+      assert.strictEqual(error._tag, "SshSetupFailed")
+      assert.deepStrictEqual(events, ["suspend", "resume"])
+    }))
+
+  it.live("a resume error belongs to one run, not the next", () =>
+    Effect.gen(function*() {
+      let resumes = 0
+      const runner = makeSshRunner({
+        binary: fakeSsh(0),
+        handoff: {
+          suspend: () => Promise.resolve(),
+          resume: () => (resumes++ === 0 ? Promise.reject(new Error("first only")) : Promise.resolve())
+        }
+      })
+      const run = runner.run(ref, target)
+      const first = yield* Effect.flip(run)
+      assert.strictEqual(first._tag, "SshSetupFailed")
+      assert.strictEqual(yield* run, 0)
     }))
 })
