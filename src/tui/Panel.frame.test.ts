@@ -31,7 +31,7 @@ const layers = (opened: Array<string>) =>
         })
       ))
     )
-    const runner = Layer.succeed(SshRunner)({ run: (target) => Effect.sync(() => (opened.push(target.alias), 0)) })
+    const runner = Layer.succeed(SshRunner)({ run: (_ref, target) => Effect.sync(() => (opened.push(target.alias), 0)) })
     return commandLayers.pipe(Layer.provide(Layer.mergeAll(sandboxes, runner)))
   })
 

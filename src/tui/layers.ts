@@ -1,23 +1,33 @@
 import type * as OT from "@opentui/core"
-import { Context, Effect, Layer } from "effect"
-import { describeFailure } from "#domain/errors"
+import { Context, Effect, Layer, Semaphore } from "effect"
+import { describeFailure, SshSetupFailed } from "#domain/errors"
+import type { MachineRef } from "#domain/Machine"
 import { Sandboxes } from "#core/Sandboxes"
 import type { SshTarget } from "#core/SshConfig"
 import { ChangeMachineState, ListMachines, OpenMachine, PanelMessage, RefreshMachines } from "#panel/Panel"
 
 // Runs an interactive `ssh` and returns its exit code.
 export class SshRunner extends Context.Service<SshRunner, {
-  readonly run: (target: SshTarget) => Effect.Effect<number>
+  readonly run: (ref: MachineRef, target: SshTarget) => Effect.Effect<number, SshSetupFailed>
 }>()("berth/SshRunner") {}
 
-const sshArgs = (target: SshTarget) => ["ssh", "-F", target.configFile, "-t", target.alias]
-
-// Spawns ssh on this terminal. Interrupting the fiber kills ssh.
-const spawnSsh = (target: SshTarget) =>
+// Spawns ssh on this terminal. A spawn error is SshSetupFailed. Interrupting the fiber kills ssh.
+const spawnSsh = (binary: string, ref: MachineRef, target: SshTarget) =>
   Effect.acquireUseRelease(
-    Effect.sync(() => Bun.spawn(sshArgs(target), { stdin: "inherit", stdout: "inherit", stderr: "inherit" })),
+    Effect.try({
+      try: () =>
+        Bun.spawn([binary, "-F", target.configFile, "-t", target.alias], {
+          stdin: "inherit",
+          stdout: "inherit",
+          stderr: "inherit"
+        }),
+      catch: (cause) => new SshSetupFailed({ ref, detail: `cannot start ${binary}: ${String(cause)}` })
+    }),
     (proc) => Effect.promise(() => proc.exited),
-    (proc) => Effect.sync(() => { if (proc.exitCode === null) proc.kill() })
+    (proc) =>
+      Effect.sync(() => {
+        if (proc.exitCode === null) proc.kill()
+      })
   )
 
 // The tty sends Ctrl-C to the whole foreground process group, so berth gets it
@@ -37,21 +47,44 @@ const shieldSigint = Effect.acquireRelease(
     })
 )
 
-// For the CLI: the terminal is already free.
-export const SshRunnerPlain = Layer.succeed(SshRunner)({
-  run: (target) => Effect.scoped(Effect.andThen(shieldSigint, spawnSsh(target)))
-})
+// How the panel gives the terminal away and takes it back.
+export interface TerminalHandoff {
+  readonly suspend: () => Promise<void>
+  readonly resume: () => Promise<void>
+}
 
-// For the panel: hand the terminal to ssh, then take it back, even on failure.
-export const SshRunnerOpenTui = (renderer: OT.CliRenderer) =>
-  Layer.succeed(SshRunner)({
-    run: (target) =>
+// ssh takes the whole terminal, so one run holds the terminal from suspend to
+// resume. A second run waits for it.
+export const makeSshRunner = (options: { readonly binary?: string; readonly handoff?: TerminalHandoff }) => {
+  const binary = options.binary ?? "ssh"
+  const terminal = Semaphore.makeUnsafe(1)
+  const run = (ref: MachineRef, target: SshTarget): Effect.Effect<number, SshSetupFailed> => {
+    const ssh = Effect.scoped(Effect.andThen(shieldSigint, spawnSsh(binary, ref, target)))
+    const handoff = options.handoff
+    if (handoff === undefined) return terminal.withPermit(ssh)
+    return terminal.withPermit(
       Effect.acquireUseRelease(
-        Effect.promise(() => renderer.suspend()),
-        () => Effect.scoped(Effect.andThen(shieldSigint, spawnSsh(target))),
-        () => Effect.promise(() => renderer.resume())
+        Effect.tryPromise({
+          try: () => handoff.suspend(),
+          catch: (cause) => new SshSetupFailed({ ref, detail: `cannot free the terminal: ${String(cause)}` })
+        }),
+        () => ssh,
+        // The panel must come back even if ssh failed. A resume error has nowhere useful to go.
+        () => Effect.ignore(Effect.tryPromise(() => handoff.resume()))
       )
-  })
+    )
+  }
+  return { run }
+}
+
+// For the CLI: the terminal is already free.
+export const SshRunnerPlain = Layer.sync(SshRunner)(() => makeSshRunner({}))
+
+// For the panel: hand the terminal to ssh, then take it back.
+export const SshRunnerOpenTui = (renderer: OT.CliRenderer) =>
+  Layer.sync(SshRunner)(() =>
+    makeSshRunner({ handoff: { suspend: () => renderer.suspend(), resume: () => renderer.resume() } })
+  )
 
 const ChangeMachineStateLive = ChangeMachineState.toLayer(
   Effect.gen(function*() {
@@ -73,7 +106,7 @@ const OpenMachineLive = OpenMachine.toLayer(
     const runner = yield* SshRunner
     return ({ provider, id }) =>
       sandboxes.prepareSsh({ provider, id }).pipe(
-        Effect.flatMap(runner.run),
+        Effect.flatMap((target) => runner.run({ provider, id }, target)),
         Effect.match({
           onSuccess: (exitCode) => PanelMessage.SucceededOpenMachine({ ref: { provider, id }, exitCode }),
           onFailure: (failure) => PanelMessage.FailedOpenMachine({ ref: { provider, id }, message: describeFailure(failure) })

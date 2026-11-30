@@ -102,7 +102,8 @@ const nameOf = (machines: ReadonlyArray<Machine>, ref: MachineRef): string =>
 
 const pendingOn = (model: PanelModel, ref: MachineRef) => model.pending.find((p) => sameRef(p.ref, ref))
 
-const withoutPending = (ref: MachineRef) => (pending: PanelModel["pending"]) => pending.filter((p) => !sameRef(p.ref, ref))
+const withoutPending = (ref: MachineRef, action: PendingKind) => (pending: PanelModel["pending"]) =>
+  pending.filter((p) => !(sameRef(p.ref, ref) && p.action === action))
 
 const info = (text: string) => ({ kind: "info" as const, text })
 const error = (text: string) => ({ kind: "error" as const, text })
@@ -123,7 +124,7 @@ export const panelUpdate = {
     if (machine.status === "running" || machine.status === "busy") {
       return $.evolve({ notice: info(`${machine.name} is already running`) })
     }
-    return $.evolve({ pending: (p) => [...p, { ref: machine.ref, action: "resume" as const }], notice: null })
+    return $.evolve({ pending: (p) => [...p, { ref: machine.ref, action: "resume" as const }], confirmStop: null, notice: null })
       .run(ChangeMachineState.make({ ...machine.ref, action: "resume" }))
   }),
 
@@ -139,6 +140,9 @@ export const panelUpdate = {
   PressedConfirm: PanelDef.update("PressedConfirm", ($) => {
     const ref = $.model.confirmStop
     if (ref === null) return $.model
+    // Something may have started on this machine while the question was open.
+    const busy = pendingOn($.model, ref)
+    if (busy !== undefined) return $.evolve({ confirmStop: null, notice: info(`not stopping: ${busy.action} is in progress`) })
     return $.evolve({ confirmStop: null, pending: (p) => [...p, { ref, action: "stop" as const }] })
       .run(ChangeMachineState.make({ ...ref, action: "stop" }))
   }),
@@ -150,13 +154,19 @@ export const panelUpdate = {
     if (machine === undefined) return $.evolve({ notice: null })
     const busy = pendingOn($.model, machine.ref)
     if (busy === undefined) return $.evolve({ notice: null })
+    // Escape stops berth from waiting. A provider that already accepted the
+    // request may still finish it, so say so and refresh the list.
     const step = $.evolve({
-      pending: withoutPending(machine.ref),
-      notice: info(`cancelled ${busy.action} of ${machine.name}`)
+      pending: withoutPending(machine.ref, busy.action),
+      notice: info(
+        busy.action === "open"
+          ? `cancelled ssh to ${machine.name}`
+          : `stopped waiting for ${busy.action} of ${machine.name}; ${machine.ref.provider} may still finish it`
+      )
     })
-    return busy.action === "open"
+    return (busy.action === "open"
       ? step.run(Command.interrupt(OpenMachine, machine.ref))
-      : step.run(Command.interrupt(ChangeMachineState, machine.ref))
+      : step.run(Command.interrupt(ChangeMachineState, machine.ref))).run(RefreshMachines.make())
   }),
 
   PressedOpen: PanelDef.update("PressedOpen", ($) => {
@@ -164,7 +174,11 @@ export const panelUpdate = {
     if (machine === undefined) return $.model
     const busy = pendingOn($.model, machine.ref)
     if (busy !== undefined) return $.evolve({ notice: info(`${machine.name} is busy: ${busy.action}`) })
-    return $.evolve({ pending: (p) => [...p, { ref: machine.ref, action: "open" as const }], notice: null })
+    // ssh takes the whole terminal, so only one open can be in flight.
+    if ($.model.pending.some((p) => p.action === "open")) {
+      return $.evolve({ confirmStop: null, notice: info("another ssh session is starting; wait for it or press Esc on it") })
+    }
+    return $.evolve({ pending: (p) => [...p, { ref: machine.ref, action: "open" as const }], confirmStop: null, notice: null })
       .run(OpenMachine.make(machine.ref))
   }),
 
@@ -172,20 +186,20 @@ export const panelUpdate = {
 
   SucceededChangeMachineState: PanelDef.update("SucceededChangeMachineState", ($, { ref, action }) =>
     $.evolve({
-      pending: withoutPending(ref),
+      pending: withoutPending(ref, action),
       notice: info(`${nameOf(machinesOf($.queries), ref)} is ${action === "resume" ? "running" : "stopped"}`)
     })),
 
-  FailedChangeMachineState: PanelDef.update("FailedChangeMachineState", ($, { ref, message }) =>
-    $.evolve({ pending: withoutPending(ref), notice: error(message) })),
+  FailedChangeMachineState: PanelDef.update("FailedChangeMachineState", ($, { ref, action, message }) =>
+    $.evolve({ pending: withoutPending(ref, action), notice: error(message) })),
 
   SucceededOpenMachine: PanelDef.update("SucceededOpenMachine", ($, { ref, exitCode }) =>
     $.evolve({
-      pending: withoutPending(ref),
+      pending: withoutPending(ref, "open"),
       notice: info(`ssh to ${nameOf(machinesOf($.queries), ref)} ended (exit ${exitCode})`)
     })),
 
   FailedOpenMachine: PanelDef.update("FailedOpenMachine", ($, { ref, message }) =>
-    $.evolve({ pending: withoutPending(ref), notice: error(message) }))
+    $.evolve({ pending: withoutPending(ref, "open"), notice: error(message) }))
 }
 

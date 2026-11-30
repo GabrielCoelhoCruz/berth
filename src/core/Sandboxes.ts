@@ -1,6 +1,6 @@
 import { Context, Duration, Effect, Layer } from "effect"
 import { isOn, type Machine, type MachineAction, type MachineRef, type MachineStatus, type ProviderId, targetStatus } from "#domain/Machine"
-import { type ActionFailure, describeFailure, ProviderNotConfigured, WaitTimedOut } from "#domain/errors"
+import { type ActionFailure, ActionNotAllowed, describeFailure, ProviderNotConfigured, WaitTimedOut } from "#domain/errors"
 import type { ProviderShape } from "./Provider.ts"
 import { SshConfig, type SshTarget } from "./SshConfig.ts"
 
@@ -69,16 +69,35 @@ export class Sandboxes extends Context.Service<Sandboxes, {
           Effect.withSpan("Sandboxes.listAll")
         )
 
-        // Polls until the status is one of `wanted`. Fails with WaitTimedOut after `waitAtMost`.
+        // Polls until the status is one of `wanted`. A rate limit or an outage while
+        // polling waits and tries again; the provider already accepted the action.
+        // Fails at once on `error`, and with WaitTimedOut after `waitAtMost`.
         const waitFor = (provider: ProviderShape, ref: MachineRef, action: MachineAction) =>
           Effect.gen(function*() {
             const wanted = targetStatus[action]
             let last: MachineStatus = "unknown"
             const poll: Effect.Effect<Machine, ActionFailure> = Effect.gen(function*() {
               while (true) {
-                const machine = yield* provider.get(ref.id)
+                const answer = yield* Effect.result(provider.get(ref.id))
+                if (answer._tag === "Failure") {
+                  const failure = answer.failure
+                  if (failure._tag !== "RateLimited" && failure._tag !== "ProviderUnavailable") {
+                    return yield* Effect.fail(failure)
+                  }
+                  const wait = failure._tag === "RateLimited" && failure.retryAfterMs !== null
+                    ? Duration.millis(failure.retryAfterMs)
+                    : Duration.fromInputUnsafe(options.pollEvery)
+                  yield* Effect.sleep(wait)
+                  continue
+                }
+                const machine = answer.success
                 last = machine.status
                 if (wanted.includes(machine.status)) return machine
+                if (machine.status === "error") {
+                  return yield* Effect.fail(
+                    new ActionNotAllowed({ ref, action, detail: `machine went to ${machine.providerState}` })
+                  )
+                }
                 yield* Effect.sleep(options.pollEvery)
               }
             })

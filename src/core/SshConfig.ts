@@ -24,6 +24,8 @@ export const renderSshConfig = (options: {
     "  IdentitiesOnly yes",
     `  HostKeyAlias ${options.alias}`,
     `  UserKnownHostsFile "${options.knownHostsFile}"`,
+    // Only the key the provider gave us counts, not system-wide records.
+    "  GlobalKnownHostsFile none",
     "  StrictHostKeyChecking yes",
     ""
   ].join("\n")
@@ -34,6 +36,8 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
 const SAFE_HOST = /^[A-Za-z0-9.:_-]{1,255}$/
 const SAFE_USER = /^[A-Za-z0-9._-]{1,64}$/
 const SAFE_KEY = /^[A-Za-z0-9@.+/=_ -]{16,8192}$/
+// A path goes inside double quotes, and ssh has no escape for a quote.
+const SAFE_PATH = /^[^"\u0000-\u001f]+$/
 
 export class SshConfig extends Context.Service<SshConfig, {
   readonly publicKey: Effect.Effect<string, SshSetupFailed>
@@ -66,25 +70,36 @@ export class SshConfig extends Context.Service<SshConfig, {
             if (!Number.isInteger(access.port) || access.port < 1 || access.port > 65535) {
               return yield* fail(`bad port ${access.port}`)
             }
+            if (!SAFE_PATH.test(options.identityFile) || !SAFE_PATH.test(options.dir)) {
+              return yield* fail("BERTH_SSH_KEY or BERTH_SSH_DIR has a quote or a control character")
+            }
 
             const alias = `berth-${ref.provider}-${ref.id}`
             const configFile = path.join(options.dir, `${alias}.conf`)
             const knownHostsFile = path.join(options.dir, `${alias}.known_hosts`)
             const io = (detail: string) => Effect.mapError(() => new SshSetupFailed({ ref, detail }))
 
-            yield* fs.makeDirectory(options.dir, { recursive: true, mode: 0o700 }).pipe(io(`cannot create ${options.dir}`))
-            yield* fs.chmod(options.dir, 0o700).pipe(io(`cannot chmod ${options.dir}`))
-            yield* fs.writeFileString(knownHostsFile, `${alias} ${access.hostKey}\n`, { mode: 0o600 }).pipe(
-              io(`cannot write ${knownHostsFile}`)
-            )
-            yield* fs.writeFileString(
+            // A new directory is private. An existing one keeps its mode: it may be shared.
+            const exists = yield* fs.exists(options.dir).pipe(io(`cannot read ${options.dir}`))
+            if (!exists) {
+              yield* fs.makeDirectory(options.dir, { recursive: true, mode: 0o700 }).pipe(io(`cannot create ${options.dir}`))
+            }
+            // Write each file under a temporary name, then rename it, so ssh never reads half a file.
+            const writePrivate = (file: string, text: string) => {
+              const temp = `${file}.${process.pid}.${Date.now()}.tmp`
+              return fs.writeFileString(temp, text, { mode: 0o600 }).pipe(
+                Effect.andThen(fs.chmod(temp, 0o600)),
+                Effect.andThen(fs.rename(temp, file)),
+                Effect.tapError(() => Effect.ignore(fs.remove(temp))),
+                io(`cannot write ${file}`)
+              )
+            }
+            // known_hosts first: a config never points at a host key that is not there yet.
+            yield* writePrivate(knownHostsFile, `${alias} ${access.hostKey}\n`)
+            yield* writePrivate(
               configFile,
-              renderSshConfig({ alias, access, identityFile: options.identityFile, knownHostsFile }),
-              { mode: 0o600 }
-            ).pipe(io(`cannot write ${configFile}`))
-            // writeFile keeps the mode of a file that already exists.
-            yield* fs.chmod(configFile, 0o600).pipe(io(`cannot chmod ${configFile}`))
-            yield* fs.chmod(knownHostsFile, 0o600).pipe(io(`cannot chmod ${knownHostsFile}`))
+              renderSshConfig({ alias, access, identityFile: options.identityFile, knownHostsFile })
+            )
             return { alias, configFile } satisfies SshTarget
           })
 

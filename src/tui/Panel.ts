@@ -107,7 +107,7 @@ export const PanelNoDeps = OpenTui.component({
       ),
       ...failures.map((f) => h.text.style({ fg: "#f87171" }).children(`! ${f.message}`)),
       confirm !== undefined && confirm !== null
-        ? h.text.style({ fg: ACCENT }).children(`Stop ${confirm.name}? It saves the disk. y = stop, Esc = keep running`)
+        ? h.text.style({ fg: ACCENT }).children(`Stop ${confirm.name}? y = stop, Esc = keep running`)
         : null,
       model.notice === null
         ? null

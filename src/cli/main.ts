@@ -48,8 +48,14 @@ const open = Command.make(
     }
     yield* Console.error(`opening ${found.name} (${found.ref.provider} ${found.ref.id})…`)
     const target = yield* sandboxes.prepareSsh(found.ref)
-    const exitCode = yield* runner.run(target)
-    if (exitCode !== 0) yield* Console.error(`ssh ended with exit ${exitCode}`)
+    const exitCode = yield* runner.run(found.ref, target)
+    // Scripts see what ssh returned.
+    if (exitCode !== 0) {
+      yield* Console.error(`ssh ended with exit ${exitCode}`)
+      yield* Effect.sync(() => {
+        process.exitCode = exitCode
+      })
+    }
   }, (effect) => effect.pipe(Effect.tapError((failure) => Console.error(describeFailure(failure)))))
 ).pipe(Command.withDescription("Wake a machine if needed and ssh into it here"))
 

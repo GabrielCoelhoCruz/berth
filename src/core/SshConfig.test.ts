@@ -24,6 +24,7 @@ describe("renderSshConfig", () => {
         "  IdentitiesOnly yes",
         "  HostKeyAlias berth-boat-bx_aaaaaaaa",
         "  UserKnownHostsFile \"/home/me/.ssh/berth/berth-boat-bx_aaaaaaaa.known_hosts\"",
+        "  GlobalKnownHostsFile none",
         "  StrictHostKeyChecking yes",
         ""
       ].join("\n")
@@ -93,6 +94,32 @@ describe("SshConfig", () => {
           Effect.provide(layer),
           Effect.flip
         )
+      assert.strictEqual(error._tag, "SshSetupFailed")
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
+  it.effect("leaves the mode of a directory that already exists", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      yield* fs.writeFileString(`${dir}/id_test.pub`, "ssh-ed25519 PUBKEY me@mac\n")
+      yield* fs.makeDirectory(`${dir}/shared`)
+      yield* fs.chmod(`${dir}/shared`, 0o755)
+      yield* SshConfig.use((ssh) => ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, access)).pipe(
+        Effect.provide(SshConfig.layer({ dir: `${dir}/shared`, identityFile: `${dir}/id_test` }))
+      )
+      const info = yield* fs.stat(`${dir}/shared`)
+      assert.strictEqual(info.mode & 0o777, 0o755)
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
+  it.effect("refuses a path with a quote, which ssh cannot parse", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      yield* fs.writeFileString(`${dir}/id"q.pub`, "ssh-ed25519 PUBKEY me@mac\n")
+      const error = yield* SshConfig.use((ssh) => ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, access)).pipe(
+        Effect.provide(SshConfig.layer({ dir: `${dir}/berth`, identityFile: `${dir}/id"q` })),
+        Effect.flip
+      )
       assert.strictEqual(error._tag, "SshSetupFailed")
     }).pipe(Effect.scoped, Effect.provide(platform)))
 })

@@ -89,14 +89,47 @@ describe("Panel actions", () => {
       s.expectNone()
     }))
 
-  it.effect("Escape cancels the action in flight on the selected machine", () =>
+  it.effect("Escape stops waiting, says the provider may still finish, and refreshes", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
       s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedResume())
       s.send(PanelMessage.PressedEscape())
       assert.deepStrictEqual(s.interrupted.map((c) => c.args), [{ provider: "boat", id: "bx_off", action: "resume" }])
       assert.deepStrictEqual(s.model.pending, [])
-      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "cancelled resume of name-bx_off" })
+      assert.deepStrictEqual(s.model.notice, {
+        kind: "info",
+        text: "stopped waiting for resume of name-bx_off; boat may still finish it"
+      })
+      s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
+    }))
+
+  it.effect("s, Enter, y: opening closes the stop question, so y stops nothing", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedStop()).send(PanelMessage.PressedOpen()).send(PanelMessage.PressedConfirm())
+      assert.strictEqual(s.model.confirmStop, null)
+      s.expectExact(OpenMachine)
+      assert.deepStrictEqual(s.model.pending, [{ ref: { provider: "boat", id: "bx_on" }, action: "open" }])
+      s.resolve(OpenMachine, PanelMessage.SucceededOpenMachine({ ref: { provider: "boat", id: "bx_on" }, exitCode: 0 }))
+    }))
+
+  it.effect("a second open waits for the first, because both need the terminal", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedOpen())
+      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedOpen())
+      assert.strictEqual(s.pending.length, 1)
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "another ssh session is starting; wait for it or press Esc on it" })
+      s.resolve(OpenMachine, PanelMessage.SucceededOpenMachine({ ref: { provider: "boat", id: "bx_on" }, exitCode: 0 }))
+    }))
+
+  it.effect("a result clears only its own pending action", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedOpen())
+      s.send(PanelMessage.SucceededChangeMachineState({ ref: { provider: "boat", id: "bx_on" }, action: "stop" }))
+      assert.deepStrictEqual(s.model.pending, [{ ref: { provider: "boat", id: "bx_on" }, action: "open" }])
+      s.resolve(OpenMachine, PanelMessage.SucceededOpenMachine({ ref: { provider: "boat", id: "bx_on" }, exitCode: 0 }))
     }))
 
   it.effect("a second action on a busy machine is refused", () =>
@@ -107,6 +140,7 @@ describe("Panel actions", () => {
       assert.strictEqual(s.pending.length, 1)
       assert.deepStrictEqual(s.model.notice, { kind: "info", text: "name-bx_off is busy: resume" })
       s.send(PanelMessage.PressedEscape())
+      s.resolve(RefreshMachines, Component.noop)
     }))
 })
 

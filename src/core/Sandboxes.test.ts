@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
-import { ProviderAuthFailed } from "#domain/errors"
+import { ProviderAuthFailed, RateLimited } from "#domain/errors"
 import type { Machine } from "#domain/Machine"
 import { makeFakeProvider } from "./FakeProvider.ts"
 import type { ProviderShape } from "./Provider.ts"
@@ -102,6 +102,44 @@ describe("Sandboxes.act", () => {
       yield* TestClock.adjust("31 seconds")
       const error = yield* Fiber.join(fiber)
       assert.strictEqual(error._tag, "WaitTimedOut")
+    }))
+
+  it.effect("keeps waiting through a rate limit while it polls", () =>
+    Effect.gen(function*() {
+      const fake = yield* makeFakeProvider([machine("f1", "stopped")], { transition: "3 seconds" })
+      let gets = 0
+      const flaky: ProviderShape = {
+        ...fake,
+        get: (id) => {
+          gets++
+          return gets === 2 ? Effect.fail(new RateLimited({ provider: "fake", retryAfterMs: 2000 })) : fake.get(id)
+        }
+      }
+      const { layer } = setup([flaky])
+      const fiber = yield* Sandboxes.use((s) => s.act({ provider: "fake", id: "f1" }, "resume")).pipe(
+        Effect.provide(layer),
+        Effect.forkChild
+      )
+      yield* TestClock.adjust("6 seconds")
+      const result = yield* Fiber.join(fiber)
+      assert.strictEqual(result.status, "running")
+      assert.isAtLeast(gets, 3)
+    }))
+
+  it.effect("stops waiting at once when the machine goes to error", () =>
+    Effect.gen(function*() {
+      const fake = yield* makeFakeProvider([machine("f1", "stopped")])
+      const broken: ProviderShape = {
+        ...fake,
+        get: (id) => Effect.map(fake.get(id), (m) => ({ ...m, status: "error" as const, providerState: "cancelled" }))
+      }
+      const { layer } = setup([broken])
+      const error = yield* Sandboxes.use((s) => s.act({ provider: "fake", id: "f1" }, "resume")).pipe(
+        Effect.provide(layer),
+        Effect.flip
+      )
+      assert.strictEqual(error._tag, "ActionNotAllowed")
+      assert.include(error._tag === "ActionNotAllowed" ? error.detail : "", "cancelled")
     }))
 
   it.effect("a provider that is not configured is ProviderNotConfigured", () =>

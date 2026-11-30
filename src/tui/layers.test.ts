@@ -26,7 +26,7 @@ const fakeSandboxes = (overrides: Partial<Sandboxes["Service"]> = {}) =>
 const recordingRunner = (exitCode: number) => {
   const runs: Array<string> = []
   const layer = Layer.succeed(SshRunner)({
-    run: (target) => Effect.sync(() => (runs.push(`${target.configFile} ${target.alias}`), exitCode))
+    run: (_ref, target) => Effect.sync(() => (runs.push(`${target.configFile} ${target.alias}`), exitCode))
   })
   return { runs, layer }
 }
