@@ -154,16 +154,36 @@ describe("berth web server: the API", () => {
   it.live("a second action on a machine that is busy (another tab) is 409, and the first one still runs", () =>
     Effect.gen(function*() {
       const { call, opened } = yield* setup({ transition: "300 millis" })
-      const [first, second] = yield* Effect.all([
+      const later = (request: Effect.Effect<Response>) => Effect.andThen(Effect.sleep("50 millis"), request)
+      const [first, second, other] = yield* Effect.all([
         call(Paths.change, { method: "POST", body: { provider: "fake", id: "fk_b", action: "resume" } }),
-        Effect.andThen(Effect.sleep("50 millis"), call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_b" } }))
+        later(call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_b" } })),
+        // Another machine is not blocked, even while fk_b holds its lock.
+        later(call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_a" } }))
       ], { concurrency: "unbounded" })
       assert.strictEqual(first.status, 200)
       assert.strictEqual(second.status, 409)
-      assert.deepStrictEqual(opened, [])
-      // Another machine is not blocked.
-      const other = yield* call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_a" } })
       assert.strictEqual(other.status, 200)
+      assert.deepStrictEqual(opened, ["berth-fake-fk_a"])
+    }).pipe(Effect.scoped))
+
+  it.live("on port 80 the browser sends a Host without a port, and it is accepted", () =>
+    Effect.gen(function*() {
+      const app = webApp({ port: 80, token, clientJs: Effect.succeed("") }).pipe(
+        Layer.provide(Layer.mergeAll(
+          Layer.succeed(Sandboxes)({ listAll: Effect.succeed({ machines: [], failures: [] }), act: () => Effect.die("unused"), prepareSsh: () => Effect.die("unused") }),
+          Layer.succeed(TerminalOpener)({ check: () => Effect.void, open: () => Effect.void })
+        )),
+        Layer.provide(HttpServer.layerServices)
+      )
+      const { handler, dispose } = HttpRouter.toWebHandler(app, { disableLogger: true })
+      yield* Effect.addFinalizer(() => Effect.promise(dispose))
+      const status = (h: string) =>
+        Effect.promise(() => handler(new Request("http://127.0.0.1/api/machines", { headers: { host: h, [TOKEN_HEADER]: token } })))
+          .pipe(Effect.map((r) => r.status))
+      assert.strictEqual(yield* status("127.0.0.1"), 200)
+      assert.strictEqual(yield* status("localhost"), 200)
+      assert.strictEqual(yield* status("evil.example"), 403)
     }).pipe(Effect.scoped))
 
   it.live("GET on a POST route is not allowed", () =>

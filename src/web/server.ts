@@ -38,6 +38,8 @@ export const webApp = (options: {
     const clientJs = yield* Effect.cached(options.clientJs)
     // A DNS rebinding attack reaches 127.0.0.1 with another Host header.
     const hosts = new Set([`127.0.0.1:${options.port}`, `localhost:${options.port}`])
+    // A browser leaves the default port out of the Host header.
+    if (options.port === 80) for (const host of ["127.0.0.1", "localhost"]) hosts.add(host)
 
     type Handler = Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest>
     const guarded = (needsToken: boolean, handler: Handler): Handler =>

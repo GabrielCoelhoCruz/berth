@@ -28,12 +28,17 @@ const buildClient = Effect.tryPromise({
 const openInBrowser = (url: string) =>
   Effect.promise(async () => {
     if (process.platform !== "darwin") return false
-    const proc = Bun.spawn(["/usr/bin/osascript", "-"], {
-      stdin: new Blob([`open location ${JSON.stringify(url)}\n`]),
-      stdout: "ignore",
-      stderr: "ignore"
-    })
-    return (await proc.exited) === 0
+    try {
+      const proc = Bun.spawn(["/usr/bin/osascript", "-"], {
+        stdin: new Blob([`open location ${JSON.stringify(url)}\n`]),
+        stdout: "ignore",
+        stderr: "ignore"
+      })
+      return (await proc.exited) === 0
+    } catch {
+      // No osascript: print the URL instead.
+      return false
+    }
   })
 
 export const serveWeb = (options: { readonly port: number; readonly open: boolean }) =>
