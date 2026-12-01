@@ -1,11 +1,21 @@
 // The browser panel: the same Model, Messages and update as the terminal
-// panel, with an HTML view. g opens Ghostty, because a browser has no
+// panel, with an HTML view. g opens the chosen app, because a browser has no
 // terminal to hand to ssh. Enter is left to the focused button.
 import { Head } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { AsyncResult } from "effect/reactivity"
 import { isOn, type Machine, sameRef } from "#domain/Machine"
-import { initPanel, ListMachines, machinesOf, PanelMessage, PanelModel, panelUpdate, selectedIndex } from "#panel/Panel"
+import {
+  appOf,
+  appsOf,
+  initPanel,
+  machinesOf,
+  PanelMessage,
+  PanelModel,
+  panelQueries,
+  panelUpdate,
+  selectedIndex
+} from "#panel/Panel"
 
 const SHORTCUTS = [
   { key: "ArrowUp", message: PanelMessage.MovedSelection({ delta: -1 }) },
@@ -13,6 +23,7 @@ const SHORTCUTS = [
   { key: "ArrowDown", message: PanelMessage.MovedSelection({ delta: 1 }) },
   { key: "j", message: PanelMessage.MovedSelection({ delta: 1 }) },
   { key: "g", message: PanelMessage.PressedLaunch({ ref: null }) },
+  { key: "a", message: PanelMessage.CycledApp() },
   { key: "w", message: PanelMessage.PressedResume({ ref: null }) },
   { key: "s", message: PanelMessage.PressedStop({ ref: null }) },
   { key: "y", message: PanelMessage.PressedConfirm() },
@@ -25,7 +36,8 @@ const CAN_STOP: ReadonlySet<Machine["status"]> = new Set(["running", "busy", "er
 
 const KEYS: ReadonlyArray<readonly [string, string]> = [
   ["↑↓", "move"],
-  ["g", "ghostty"],
+  ["g", "open"],
+  ["a", "app"],
   ["w", "wake"],
   ["s", "stop"],
   ["esc", "cancel"],
@@ -36,7 +48,7 @@ export const WebPanelNoDeps = Html.component({
   name: "WebPanel",
   model: PanelModel,
   message: PanelMessage,
-  queries: { machines: { query: ListMachines, args: () => ({}) } }
+  queries: panelQueries
 }).make({
   init: initPanel,
   update: {
@@ -55,6 +67,8 @@ export const WebPanelNoDeps = Html.component({
     const index = selectedIndex(model, machines)
     const failures = AsyncResult.isSuccess(result) ? result.value.failures : []
     const on = machines.filter(isOn).length
+    const apps = appsOf(h.queries)
+    const app = appOf(model, h.queries)
 
     const Row = (machine: Machine, i: number) => {
       const pending = model.pending.find((p) => sameRef(p.ref, machine.ref))
@@ -80,8 +94,10 @@ export const WebPanelNoDeps = Html.component({
               ? null
               : h.button.attr("aria-label", `Stop ${machine.name}`)
                 .on("click", PanelMessage.PressedStop({ ref: machine.ref })).children("Stop"),
-            h.button.class("primary").attr("aria-label", `Open ${machine.name} in Ghostty`)
-              .on("click", PanelMessage.PressedLaunch({ ref: machine.ref })).children("Ghostty")
+            app === undefined
+              ? null
+              : h.button.class("primary").attr("aria-label", `Open ${machine.name} in ${app.label}`)
+                .on("click", PanelMessage.PressedLaunch({ ref: machine.ref })).children(app.label)
           )
         )
     }
@@ -95,6 +111,15 @@ export const WebPanelNoDeps = Html.component({
         h.span.class("brand").children("berth"),
         h.span.class("count").children(`${machines.length} machine${machines.length === 1 ? "" : "s"} · ${on} on`)
       ),
+      apps.length === 0
+        ? h.p.class("apps empty").children("no app to open machines in; run `berth apps` in a terminal")
+        : h.div.class("apps").attr("role", "group").attr("aria-label", "Open machines in").children(
+          h.span.class("apps-label").children("Open in"),
+          ...apps.map((a) =>
+            h.button.key(a.id).attr("aria-label", `Open in ${a.label}`).attr("aria-pressed", a.id === app?.id ? "true" : "false")
+              .on("click", PanelMessage.ChoseApp({ app: a.id })).children(a.label)
+          )
+        ),
       AsyncResult.isInitial(result)
         ? h.p.class("empty").children("loading machines…")
         : machines.length === 0

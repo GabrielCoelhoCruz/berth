@@ -22,10 +22,12 @@ const snapshot: Snapshot = {
   failures: []
 }
 
-const start: PanelModel = { selected: null, pending: [], confirmStop: null, notice: null }
+const start: PanelModel = { selected: null, pending: [], confirmStop: null, notice: null, app: null }
+
+const apps = [{ id: "ghostty", label: "Ghostty" }, { id: "t3code", label: "T3 Code" }]
 
 const loaded = () =>
-  Effect.map(Story.make(PanelNoDeps, {}), (s) => s.given(start, { machines: snapshot }))
+  Effect.map(Story.make(PanelNoDeps, {}), (s) => s.given(start, { machines: snapshot, apps }))
 
 describe("Panel selection", () => {
   it.effect("starts on the first machine and moves within the list", () =>
@@ -198,7 +200,7 @@ describe("Panel open", () => {
     }))
 })
 
-describe("Panel open in Ghostty", () => {
+describe("Panel open in an app", () => {
   const on = { provider: "boat" as const, id: "bx_on" }
   const off = { provider: "boat" as const, id: "bx_off" }
 
@@ -207,9 +209,9 @@ describe("Panel open in Ghostty", () => {
       const s = yield* loaded()
       s.send(PanelMessage.PressedLaunch({ ref: null }))
       s.expectExact(LaunchMachine)
-      assert.deepStrictEqual(s.pending[0]?.command.args, on)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { ...on, app: "ghostty" })
       assert.deepStrictEqual(s.model.pending, [{ ref: on, action: "launch" }])
-      s.resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: on }))
+      s.resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: on, app: "Ghostty", next: null }))
       assert.deepStrictEqual(s.model.pending, [])
       assert.deepStrictEqual(s.model.notice, { kind: "info", text: "opened name-bx_on in Ghostty" })
     }))
@@ -222,7 +224,7 @@ describe("Panel open in Ghostty", () => {
       assert.deepStrictEqual(s.model.pending, [{ ref: on, action: "open" }, { ref: off, action: "launch" }])
       assert.strictEqual(s.pending.length, 2)
       s.resolve(OpenMachine, PanelMessage.SucceededOpenMachine({ ref: on, exitCode: 0 }))
-      s.resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: off }))
+      s.resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: off, app: "Ghostty", next: null }))
     }))
 
   it.effect("stop and a second g on a machine that is opening are refused", () =>
@@ -234,7 +236,7 @@ describe("Panel open in Ghostty", () => {
       assert.deepStrictEqual(s.model.notice, { kind: "info", text: "name-bx_on is busy: launch" })
       s.send(PanelMessage.PressedLaunch({ ref: null }))
       assert.strictEqual(s.pending.length, 1)
-      s.resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: on }))
+      s.resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: on, app: "Ghostty", next: null }))
     }))
 
   it.effect("Escape while the machine wakes cancels the window and refreshes", () =>
@@ -242,11 +244,11 @@ describe("Panel open in Ghostty", () => {
       const s = yield* loaded()
       s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedLaunch({ ref: null }))
       s.send(PanelMessage.PressedEscape())
-      assert.deepStrictEqual(s.interrupted.map((c) => c.args), [off])
+      assert.deepStrictEqual(s.interrupted.map((c) => c.args), [{ ...off, app: "ghostty" }])
       assert.deepStrictEqual(s.model.pending, [])
       assert.deepStrictEqual(s.model.notice, {
         kind: "info",
-        text: "cancelled the Ghostty window for name-bx_off; if it was already opening, it may still appear"
+        text: "cancelled opening name-bx_off; if the app was already opening, it may still appear"
       })
       s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
     }))
@@ -257,10 +259,10 @@ describe("Panel open in Ghostty", () => {
       s.send(PanelMessage.PressedLaunch({ ref: null }))
       s.loaded("machines", { machines: [machine("bx_off", "stopped")], failures: [{ provider: "boat", message: "boat: HTTP 503" }] })
       s.send(PanelMessage.PressedEscape())
-      assert.deepStrictEqual(s.interrupted.map((c) => c.args), [on])
+      assert.deepStrictEqual(s.interrupted.map((c) => c.args), [{ ...on, app: "ghostty" }])
       assert.deepStrictEqual(s.model.notice, {
         kind: "info",
-        text: "cancelled the Ghostty window for bx_on; if it was already opening, it may still appear"
+        text: "cancelled opening bx_on; if the app was already opening, it may still appear"
       })
       assert.deepStrictEqual(s.model.pending, [])
       s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
@@ -287,13 +289,53 @@ describe("Panel open in Ghostty", () => {
       assert.deepStrictEqual(s.model.pending, [])
       assert.deepStrictEqual(s.model.notice, { kind: "error", text: "bx_on: cannot open Ghostty (not installed)" })
     }))
+
+  it.effect("a changes the app; g then opens the machine in that app", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.CycledApp())
+      assert.strictEqual(s.model.app, "t3code")
+      s.send(PanelMessage.PressedLaunch({ ref: null }))
+      s.expectExact(LaunchMachine.make({ ...on, app: "t3code" }))
+      s.resolve(
+        LaunchMachine,
+        PanelMessage.SucceededLaunchMachine({ ref: on, app: "T3 Code", next: "in T3 Code, add an SSH environment and pick berth-boat-bx_on" })
+      )
+      assert.deepStrictEqual(s.model.notice, {
+        kind: "info",
+        text: "name-bx_on is ready; in T3 Code, add an SSH environment and pick berth-boat-bx_on"
+      })
+      // a goes round the list.
+      s.send(PanelMessage.CycledApp())
+      assert.strictEqual(s.model.app, "ghostty")
+    }))
+
+  it.effect("a button picks an app by id; an id that is not in the list falls back to the first app", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.ChoseApp({ app: "t3code" }))
+      assert.strictEqual(s.model.app, "t3code")
+      s.send(PanelMessage.ChoseApp({ app: "gone" }))
+      s.send(PanelMessage.PressedLaunch({ ref: null }))
+      s.expectExact(LaunchMachine.make({ ...on, app: "ghostty" }))
+      s.resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: on, app: "Ghostty", next: null }))
+    }))
+
+  it.effect("with no app installed, g only says so", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(PanelNoDeps, {})
+      s.given(start, { machines: snapshot, apps: [] })
+      s.send(PanelMessage.PressedLaunch({ ref: null }))
+      s.expectNone()
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "no app to open machines in; run `berth apps`" })
+    }))
 })
 
 describe("Panel keys with no machine", () => {
   it.effect("actions do nothing while the list is empty", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(PanelNoDeps, {})
-      s.given(start, { machines: { machines: [], failures: [] } })
+      s.given(start, { machines: { machines: [], failures: [] }, apps })
       s.send(PanelMessage.PressedResume({ ref: null })).send(PanelMessage.PressedOpen()).send(PanelMessage.PressedStop({ ref: null }))
         .send(PanelMessage.PressedLaunch({ ref: null }))
       s.expectNone()

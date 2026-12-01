@@ -1,8 +1,9 @@
-// The panel's Model, Messages, query and Commands. Host-neutral: the terminal
-// panel uses it today, and a browser panel can use the same update later.
+// The panel's Model, Messages, queries and Commands. Host-neutral: the
+// terminal panel and the browser panel share this update.
 import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { AppInfo } from "#domain/App"
 import { Machine, MachineAction, MachineRef, ProviderId, sameRef } from "#domain/Machine"
 
 export const MachinesTag = Query.Tag("machines")
@@ -20,7 +21,13 @@ export class ListMachines extends Query.Service<ListMachines>()("berth/ListMachi
   tags: [MachinesTag]
 }) {}
 
-// "open" is ssh in this terminal; "launch" is ssh in a new Ghostty window.
+// The apps installed on the computer that runs berth. They do not change while it runs.
+export class ListApps extends Query.Service<ListApps>()("berth/ListApps", {
+  success: Schema.Array(AppInfo),
+  staleTime: "1 hour"
+}) {}
+
+// "open" is ssh in this terminal; "launch" opens the machine in an app.
 export const PendingKind = Schema.Literals(["resume", "stop", "open", "launch"])
 export type PendingKind = typeof PendingKind.Type
 
@@ -32,7 +39,9 @@ export const PanelModel = Schema.Struct({
   notice: Schema.NullOr(Schema.Struct({
     kind: Schema.Literals(["info", "error"]),
     text: Schema.String
-  }))
+  })),
+  // The app that g opens; null means the first installed app.
+  app: Schema.NullOr(Schema.String)
 })
 export type PanelModel = typeof PanelModel.Type
 
@@ -48,13 +57,16 @@ export const PanelMessage = UiSchema.TaggedEnum({
   PressedEscape: {},
   PressedOpen: {},
   PressedLaunch: Target,
+  CycledApp: {},
+  ChoseApp: { app: Schema.String },
   PressedRefresh: {},
   PressedQuit: {},
   SucceededChangeMachineState: { ref: MachineRef, action: MachineAction },
   FailedChangeMachineState: { ref: MachineRef, action: MachineAction, message: Schema.String },
   SucceededOpenMachine: { ref: MachineRef, exitCode: Schema.Number },
   FailedOpenMachine: { ref: MachineRef, message: Schema.String },
-  SucceededLaunchMachine: { ref: MachineRef },
+  // `app` is the label; `next` is the step left for the user in the app, or null.
+  SucceededLaunchMachine: { ref: MachineRef, app: Schema.String, next: Schema.NullOr(Schema.String) },
   FailedLaunchMachine: { ref: MachineRef, message: Schema.String }
 })
 export type PanelMessage = typeof PanelMessage.Type
@@ -78,7 +90,7 @@ export class OpenMachine extends Command.Service<OpenMachine>()("berth/OpenMachi
 }) {}
 
 export class LaunchMachine extends Command.Service<LaunchMachine>()("berth/LaunchMachine", {
-  args: MachineArgs,
+  args: { ...MachineArgs, app: Schema.String },
   success: PanelMessage,
   group: ["provider", "id"],
   mode: "switch",
@@ -89,16 +101,34 @@ export class RefreshMachines extends Command.Service<RefreshMachines>()("berth/R
   invalidates: () => [MachinesTag]
 }) {}
 
+// Every host reads the same queries.
+export const panelQueries = {
+  machines: { query: ListMachines, args: () => ({}) },
+  apps: { query: ListApps, args: () => ({}) }
+}
+
 export const PanelDef = Component.define({
   name: "Panel",
   model: PanelModel,
   message: PanelMessage,
-  queries: { machines: { query: ListMachines, args: () => ({}) } }
+  queries: panelQueries
 })
 
-export const initPanel = (): PanelModel => ({ selected: null, pending: [], confirmStop: null, notice: null })
+export const initPanel = (): PanelModel => ({ selected: null, pending: [], confirmStop: null, notice: null, app: null })
 
-type Queries = { readonly machines: AsyncResult.AsyncResult<typeof Snapshot.Type, unknown> }
+type Queries = {
+  readonly machines: AsyncResult.AsyncResult<typeof Snapshot.Type, unknown>
+  readonly apps: AsyncResult.AsyncResult<ReadonlyArray<AppInfo>, unknown>
+}
+
+export const appsOf = (queries: Queries): ReadonlyArray<AppInfo> =>
+  AsyncResult.isSuccess(queries.apps) ? queries.apps.value : []
+
+// The chosen app, or the first one when the choice is not installed.
+export const appOf = (model: PanelModel, queries: Queries): AppInfo | undefined => {
+  const apps = appsOf(queries)
+  return apps.find((a) => a.id === model.app) ?? apps[0]
+}
 
 export const machinesOf = (queries: Queries): ReadonlyArray<Machine> =>
   AsyncResult.isSuccess(queries.machines) ? queries.machines.value.machines : []
@@ -138,7 +168,7 @@ const cancelText = (action: PendingKind, name: string, provider: string): string
   action === "open"
     ? `cancelled ssh to ${name}`
     : action === "launch"
-    ? `cancelled the Ghostty window for ${name}; if it was already opening, it may still appear`
+    ? `cancelled opening ${name}; if the app was already opening, it may still appear`
     : `stopped waiting for ${action} of ${name}; ${provider} may still finish it`
 
 const interruptOf = (action: PendingKind, ref: MachineRef) =>
@@ -230,10 +260,12 @@ export const panelUpdate = {
       .run(OpenMachine.make(machine.ref))
   }),
 
-  // A new window does not need this terminal, so it can run beside an ssh here.
+  // An app does not need this terminal, so it can run beside an ssh here.
   PressedLaunch: PanelDef.update("PressedLaunch", ($, { ref }) => {
     const machine = targetOf($.model, machinesOf($.queries), ref)
     if (machine === undefined) return $.model
+    const app = appOf($.model, $.queries)
+    if (app === undefined) return $.evolve({ notice: info("no app to open machines in; run `berth apps`") })
     const busy = pendingOn($.model, machine.ref)
     if (busy !== undefined) return $.evolve({ notice: info(`${machine.name} is busy: ${busy.action}`) })
     return $.evolve({
@@ -242,8 +274,17 @@ export const panelUpdate = {
       confirmStop: null,
       notice: null
     })
-      .run(LaunchMachine.make(machine.ref))
+      .run(LaunchMachine.make({ ...machine.ref, app: app.id }))
   }),
+
+  CycledApp: PanelDef.update("CycledApp", ($) => {
+    const apps = appsOf($.queries)
+    if (apps.length === 0) return $.model
+    const index = apps.findIndex((a) => a.id === appOf($.model, $.queries)?.id)
+    return $.evolve({ app: apps[(index + 1) % apps.length]!.id })
+  }),
+
+  ChoseApp: PanelDef.update("ChoseApp", ($, { app }) => $.evolve({ app })),
 
   PressedRefresh: PanelDef.update("PressedRefresh", ($) => $.run(RefreshMachines.make())),
 
@@ -265,11 +306,13 @@ export const panelUpdate = {
   FailedOpenMachine: PanelDef.update("FailedOpenMachine", ($, { ref, message }) =>
     $.evolve({ pending: withoutPending(ref, "open"), notice: error(message) })),
 
-  SucceededLaunchMachine: PanelDef.update("SucceededLaunchMachine", ($, { ref }) =>
-    $.evolve({
+  SucceededLaunchMachine: PanelDef.update("SucceededLaunchMachine", ($, { ref, app, next }) => {
+    const name = nameOf(machinesOf($.queries), ref)
+    return $.evolve({
       pending: withoutPending(ref, "launch"),
-      notice: infoUnlessError($.model, `opened ${nameOf(machinesOf($.queries), ref)} in Ghostty`)
-    })),
+      notice: infoUnlessError($.model, next === null ? `opened ${name} in ${app}` : `${name} is ready; ${next}`)
+    })
+  }),
 
   FailedLaunchMachine: PanelDef.update("FailedLaunchMachine", ($, { ref, message }) =>
     $.evolve({ pending: withoutPending(ref, "launch"), notice: error(message) }))

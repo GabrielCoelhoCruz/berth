@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
-import { ChangeMachineState, LaunchMachine, ListMachines, OpenMachine, PanelMessage } from "#panel/Panel"
+import { ChangeMachineState, LaunchMachine, ListApps, ListMachines, OpenMachine, PanelMessage } from "#panel/Panel"
 import { webCommandLayers } from "./client.ts"
 import { TOKEN_HEADER } from "./protocol.ts"
 
@@ -51,11 +51,20 @@ describe("browser Command layers", () => {
   })
 
   it.effect("launch POSTs to the server", () => {
-    const http = fakeHttp(() => json({ _tag: "SucceededLaunchMachine", ref }))
+    const http = fakeHttp(() => json({ _tag: "SucceededLaunchMachine", ref, app: "Ghostty", next: null }))
     return Effect.gen(function*() {
-      const message = yield* LaunchMachine.make(ref).effect
-      assert.deepStrictEqual(message, PanelMessage.SucceededLaunchMachine({ ref }))
+      const message = yield* LaunchMachine.make({ ...ref, app: "ghostty" }).effect
+      assert.deepStrictEqual(message, PanelMessage.SucceededLaunchMachine({ ref, app: "Ghostty", next: null }))
       assert.strictEqual(http.seen[0]?.url, "http://127.0.0.1:4519/api/launch")
+      assert.deepStrictEqual(http.seen[0]?.body, { ...ref, app: "ghostty" })
+    }).pipe(Effect.provide(webCommandLayers({ token, baseUrl: "http://127.0.0.1:4519" }).pipe(Layer.provide(http.layer))))
+  })
+
+  it.effect("the app list comes from the server; an unreachable server gives no apps", () => {
+    const http = fakeHttp((url) => (url.endsWith("/api/apps") ? json([{ id: "ghostty", label: "Ghostty" }]) : "unreachable"))
+    return Effect.gen(function*() {
+      assert.deepStrictEqual(yield* ListApps.use((fetch) => fetch({})), [{ id: "ghostty", label: "Ghostty" }])
+      assert.strictEqual(http.seen[0]?.token, token)
     }).pipe(Effect.provide(webCommandLayers({ token, baseUrl: "http://127.0.0.1:4519" }).pipe(Layer.provide(http.layer))))
   })
 
@@ -73,7 +82,7 @@ describe("browser Command layers", () => {
   it.effect("a refused token says how to fix it", () => {
     const http = fakeHttp(() => new Response("", { status: 401 }))
     return Effect.gen(function*() {
-      const message = yield* LaunchMachine.make(ref).effect
+      const message = yield* LaunchMachine.make({ ...ref, app: "ghostty" }).effect
       assert.deepStrictEqual(
         message,
         PanelMessage.FailedLaunchMachine({ ref, message: "the berth server refused this page; open the URL that berth web printed" })
@@ -84,7 +93,7 @@ describe("browser Command layers", () => {
   it.effect("another page acting on the same machine is a readable failure", () => {
     const http = fakeHttp(() => new Response("", { status: 409 }))
     return Effect.gen(function*() {
-      const message = yield* LaunchMachine.make(ref).effect
+      const message = yield* LaunchMachine.make({ ...ref, app: "ghostty" }).effect
       assert.deepStrictEqual(
         message,
         PanelMessage.FailedLaunchMachine({ ref, message: "another berth page is acting on this machine; wait for it" })
@@ -109,7 +118,7 @@ describe("browser Command layers", () => {
       const message = yield* OpenMachine.make(ref).effect
       assert.deepStrictEqual(
         message,
-        PanelMessage.FailedOpenMachine({ ref, message: "ssh here works only in the terminal panel; use Ghostty" })
+        PanelMessage.FailedOpenMachine({ ref, message: "ssh here works only in the terminal panel; open the machine in an app" })
       )
       assert.deepStrictEqual(http.seen, [])
     }).pipe(Effect.provide(webCommandLayers({ token, baseUrl: "http://127.0.0.1:4519" }).pipe(Layer.provide(http.layer))))

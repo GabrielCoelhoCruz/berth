@@ -1,13 +1,22 @@
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { Config, Effect, Layer, Option } from "effect"
+import { Config, Effect, FileSystem, Layer, Option } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { makeBoatProvider } from "#core/BoatProvider"
 import { demoMachines, makeFakeProvider } from "#core/FakeProvider"
-import { makeGhosttyOpener, TerminalOpener } from "#core/Opener"
+import {
+  Apps,
+  appsFromConfig,
+  makeApps,
+  makeCommandOpener,
+  makeGhosttyOpener,
+  makeT3CodeOpener,
+  makeTerminalAppOpener
+} from "#core/Opener"
 import type { ProviderShape } from "#core/Provider"
 import { Providers, Sandboxes } from "#core/Sandboxes"
 import { SshConfig } from "#core/SshConfig"
+import { SshInclude } from "#core/SshInclude"
 
 // Providers with credentials. BOAT_API_KEY turns on boat; BERTH_FAKE=1 adds demo machines.
 const ProvidersLive = Layer.effect(
@@ -22,11 +31,19 @@ const ProvidersLive = Layer.effect(
   })
 ).pipe(Layer.provide(FetchHttpClient.layer))
 
+// Where berth writes one ssh config file per machine.
+const sshDir = Config.String("BERTH_SSH_DIR").pipe(Config.withDefault(join(homedir(), ".ssh", "berth")))
+
 const SshConfigLive = Layer.unwrap(
   Effect.gen(function*() {
     const identityFile = yield* Config.String("BERTH_SSH_KEY").pipe(Config.withDefault(join(homedir(), ".ssh", "id_ed25519")))
-    const dir = yield* Config.String("BERTH_SSH_DIR").pipe(Config.withDefault(join(homedir(), ".ssh", "berth")))
-    return SshConfig.layer({ dir, identityFile })
+    return SshConfig.layer({ dir: yield* sshDir, identityFile })
+  })
+)
+
+export const SshIncludeLive = Layer.unwrap(
+  Effect.gen(function*() {
+    return SshInclude.layer({ home: homedir(), dir: yield* sshDir })
   })
 )
 
@@ -35,5 +52,32 @@ export const SandboxesLive = Sandboxes.layer({ pollEvery: "2 seconds", waitAtMos
   Layer.provide(Layer.mergeAll(ProvidersLive, SshConfigLive))
 )
 
-// The only opener today: a new Ghostty window on macOS.
-export const TerminalOpenerLive = Layer.sync(TerminalOpener)(() => makeGhosttyOpener({}))
+// The ids berth uses itself; apps.json cannot take them.
+const BUILT_IN_IDS = ["here", "ghostty", "terminal", "t3code"]
+
+// The built-in apps, then the ones in apps.json. BERTH_APP picks the first one.
+export const AppsLive = Layer.effect(
+  Apps,
+  Effect.gen(function*() {
+    const include = yield* SshInclude
+    const fs = yield* FileSystem.FileSystem
+    const configHome = yield* Config.String("XDG_CONFIG_HOME").pipe(Config.withDefault(join(homedir(), ".config")))
+    const file = yield* Config.String("BERTH_APPS_FILE").pipe(Config.withDefault(join(configHome, "berth", "apps.json")))
+    const preferred = yield* Config.option(Config.String("BERTH_APP"))
+    const text = yield* fs.readFileString(file).pipe(Effect.option)
+    const custom = Option.match(text, {
+      onNone: () => ({ specs: [], problems: [] }),
+      onSome: (t) => appsFromConfig(t, { file, reserved: BUILT_IN_IDS })
+    })
+    return makeApps({
+      apps: [
+        makeGhosttyOpener({}),
+        makeTerminalAppOpener({}),
+        makeT3CodeOpener({ includeConfigured: include.configured }),
+        ...custom.specs.map((spec) => makeCommandOpener(spec))
+      ],
+      preferred: Option.getOrUndefined(preferred),
+      problems: custom.problems
+    })
+  })
+).pipe(Layer.provide(SshIncludeLive))

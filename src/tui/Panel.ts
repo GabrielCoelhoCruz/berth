@@ -3,11 +3,12 @@ import { OpenTui, OpenTuiCommand, OpenTuiSubscription } from "@effect/ui-opentui
 import { AsyncResult } from "effect/reactivity"
 import { isOn, type Machine, type MachineStatus, sameRef } from "#domain/Machine"
 import {
+  appOf,
   initPanel,
-  ListMachines,
   machinesOf,
   PanelMessage,
   PanelModel,
+  panelQueries,
   panelUpdate,
   selectedIndex
 } from "#panel/Panel"
@@ -38,6 +39,7 @@ const SHORTCUTS = [
   { key: "return", message: PanelMessage.PressedOpen() },
   { key: "o", message: PanelMessage.PressedOpen() },
   { key: "g", message: PanelMessage.PressedLaunch({ ref: null }) },
+  { key: "a", message: PanelMessage.CycledApp() },
   { key: "w", message: PanelMessage.PressedResume({ ref: null }) },
   { key: "s", message: PanelMessage.PressedStop({ ref: null }) },
   { key: "y", message: PanelMessage.PressedConfirm() },
@@ -50,7 +52,7 @@ export const PanelNoDeps = OpenTui.component({
   name: "Panel",
   model: PanelModel,
   message: PanelMessage,
-  queries: { machines: { query: ListMachines, args: () => ({}) } }
+  queries: panelQueries
 }).make({
   init: initPanel,
   update: {
@@ -114,7 +116,8 @@ export const PanelNoDeps = OpenTui.component({
         ? null
         : h.text.style({ fg: model.notice.kind === "error" ? "#f87171" : "#d4d4d4" }).children(model.notice.text),
       h.text.style({ fg: MUTED }).children(
-        h.b("↑↓"), " move  ", h.b("enter"), " ssh here  ", h.b("g"), " ghostty  ", h.b("w"), " wake  ", h.b("s"), " stop  ",
+        h.b("↑↓"), " move  ", h.b("enter"), " ssh here  ", h.b("g"), ` ${appOf(model, h.queries)?.label ?? "no app"}  `,
+        h.b("a"), " app  ", h.b("w"), " wake  ", h.b("s"), " stop  ",
         h.b("esc"), " cancel  ", h.b("r"), " refresh  ", h.b("q"), " quit"
       )
     )

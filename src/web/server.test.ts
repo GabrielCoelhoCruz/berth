@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { makeFakeProvider } from "#core/FakeProvider"
-import { TerminalOpener } from "#core/Opener"
+import { Apps, makeApps } from "#core/Opener"
 import { Providers, Sandboxes } from "#core/Sandboxes"
 import { SshConfig } from "#core/SshConfig"
 import { OpenFailed } from "#domain/errors"
@@ -40,13 +40,20 @@ const setup = (options: { readonly checkFails?: boolean; readonly transition?: s
         })
       ))
     )
-    const opener = Layer.succeed(TerminalOpener)({
-      check: (ref) =>
-        options.checkFails === true
-          ? Effect.fail(new OpenFailed({ ref, app: "Ghostty", detail: "the Ghostty opener needs macOS" }))
-          : Effect.void,
-      open: (_ref, target) => Effect.sync(() => void opened.push(target.alias))
-    })
+    const opener = Layer.succeed(Apps)(makeApps({
+      apps: [{
+        id: "ghostty",
+        label: "Ghostty",
+        installed: () => true,
+        check: (ref) =>
+          options.checkFails === true
+            ? Effect.fail(new OpenFailed({ ref, app: "Ghostty", detail: "the Ghostty opener needs macOS" }))
+            : Effect.void,
+        open: (_ref, target) => Effect.sync(() => (opened.push(target.alias), null))
+      }],
+      preferred: undefined,
+      problems: []
+    }))
     const app = webApp({ port, token, clientJs: Effect.succeed("console.log('client')") }).pipe(
       Layer.provide(Layer.mergeAll(sandboxes, opener)),
       Layer.provide(HttpServer.layerServices)
@@ -112,6 +119,15 @@ describe("berth web server: the API", () => {
       assert.deepStrictEqual(body.machines.map((m) => m.name), ["api", "old"])
     }).pipe(Effect.scoped))
 
+  it.live("lists the apps installed on this computer", () =>
+    Effect.gen(function*() {
+      const { call } = yield* setup()
+      const response = yield* call(Paths.apps)
+      assert.strictEqual(response.status, 200)
+      assert.deepStrictEqual(yield* Effect.promise(() => response.json()), [{ id: "ghostty", label: "Ghostty" }])
+      assert.strictEqual((yield* call(Paths.apps, { headers: { [TOKEN_HEADER]: "" } })).status, 401)
+    }).pipe(Effect.scoped))
+
   it.live("change runs the same Command as the terminal and returns its message", () =>
     Effect.gen(function*() {
       const { call } = yield* setup()
@@ -134,10 +150,12 @@ describe("berth web server: the API", () => {
   it.live("launch prepares ssh and opens Ghostty on this computer", () =>
     Effect.gen(function*() {
       const { call, opened } = yield* setup()
-      const response = yield* call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_a" } })
+      const response = yield* call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_a", app: "ghostty" } })
       assert.deepStrictEqual(yield* Effect.promise(() => response.json()), {
         _tag: "SucceededLaunchMachine",
-        ref: { provider: "fake", id: "fk_a" }
+        ref: { provider: "fake", id: "fk_a" },
+        app: "Ghostty",
+        next: null
       })
       assert.deepStrictEqual(opened, ["berth-fake-fk_a"])
     }).pipe(Effect.scoped))
@@ -145,7 +163,7 @@ describe("berth web server: the API", () => {
   it.live("a launch that cannot work wakes nothing", () =>
     Effect.gen(function*() {
       const { call, prepared } = yield* setup({ checkFails: true })
-      const response = yield* call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_b" } })
+      const response = yield* call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_b", app: "ghostty" } })
       const body = (yield* Effect.promise(() => response.json())) as { _tag: string }
       assert.strictEqual(body._tag, "FailedLaunchMachine")
       assert.deepStrictEqual(prepared, [])
@@ -157,9 +175,9 @@ describe("berth web server: the API", () => {
       const later = (request: Effect.Effect<Response>) => Effect.andThen(Effect.sleep("50 millis"), request)
       const [first, second, other] = yield* Effect.all([
         call(Paths.change, { method: "POST", body: { provider: "fake", id: "fk_b", action: "resume" } }),
-        later(call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_b" } })),
+        later(call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_b", app: "ghostty" } })),
         // Another machine is not blocked, even while fk_b holds its lock.
-        later(call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_a" } }))
+        later(call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_a", app: "ghostty" } }))
       ], { concurrency: "unbounded" })
       assert.strictEqual(first.status, 200)
       assert.strictEqual(second.status, 409)
@@ -172,7 +190,7 @@ describe("berth web server: the API", () => {
       const app = webApp({ port: 80, token, clientJs: Effect.succeed("") }).pipe(
         Layer.provide(Layer.mergeAll(
           Layer.succeed(Sandboxes)({ listAll: Effect.succeed({ machines: [], failures: [] }), act: () => Effect.die("unused"), prepareSsh: () => Effect.die("unused") }),
-          Layer.succeed(TerminalOpener)({ check: () => Effect.void, open: () => Effect.void })
+          Layer.succeed(Apps)(makeApps({ apps: [], preferred: undefined, problems: [] }))
         )),
         Layer.provide(HttpServer.layerServices)
       )

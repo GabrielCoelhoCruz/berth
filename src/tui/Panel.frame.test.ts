@@ -2,7 +2,7 @@ import { OpenTuiTest } from "@effect/ui-opentui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { makeFakeProvider } from "#core/FakeProvider"
-import { TerminalOpener } from "#core/Opener"
+import { Apps, makeApps } from "#core/Opener"
 import { Providers, Sandboxes } from "#core/Sandboxes"
 import { SshConfig } from "#core/SshConfig"
 import type { Machine } from "#domain/Machine"
@@ -33,10 +33,17 @@ const layers = (opened: Array<string>) =>
       ))
     )
     const runner = Layer.succeed(SshRunner)({ run: (_ref, target) => Effect.sync(() => (opened.push(target.alias), 0)) })
-    const opener = Layer.succeed(TerminalOpener)({
-      check: () => Effect.void,
-      open: (_ref, target) => Effect.sync(() => void opened.push(`ghostty ${target.alias}`))
-    })
+    const opener = Layer.succeed(Apps)(makeApps({
+      apps: [{
+        id: "ghostty",
+        label: "Ghostty",
+        installed: () => true,
+        check: () => Effect.void,
+        open: (_ref, target) => Effect.sync(() => (opened.push(`ghostty ${target.alias}`), null))
+      }],
+      preferred: undefined,
+      problems: []
+    }))
     return commandLayers.pipe(Layer.provide(Layer.mergeAll(sandboxes, runner, opener)))
   })
 
@@ -71,6 +78,6 @@ describe("Panel in a real terminal frame", () => {
       yield* app.pressKey("g")
       yield* waitForFrame(app, "opened api-refactor in Ghostty")
       assert.deepStrictEqual(opened, ["berth-fake-fk_b", "ghostty berth-fake-fk_a"])
-      assert.include(app.captureFrame(), "g ghostty")
+      assert.include(app.captureFrame(), "g Ghostty  a app")
     }).pipe(Effect.scoped))
 })

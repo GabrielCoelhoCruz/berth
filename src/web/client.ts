@@ -2,7 +2,8 @@
 // the server runs the same Commands as the terminal panel.
 import { Effect, Layer, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
-import { ChangeMachineState, LaunchMachine, ListMachines, OpenMachine, PanelMessage, RefreshMachines, Snapshot } from "#panel/Panel"
+import { AppInfo } from "#domain/App"
+import { ChangeMachineState, LaunchMachine, ListApps, ListMachines, OpenMachine, PanelMessage, RefreshMachines, Snapshot } from "#panel/Panel"
 import { Paths, TOKEN_HEADER } from "./protocol.ts"
 
 const UNREACHABLE = "cannot reach the berth server; is berth web still running?"
@@ -45,8 +46,8 @@ export const webCommandLayers = (options: { readonly token: string; readonly bas
 
   const LaunchMachineWeb = LaunchMachine.toLayer(Effect.gen(function*() {
     const client = yield* HttpClient.HttpClient
-    return ({ provider, id }) =>
-      call(client, post(Paths.launch, { provider, id }), PanelMessage).pipe(
+    return ({ provider, id, app }) =>
+      call(client, post(Paths.launch, { provider, id, app }), PanelMessage).pipe(
         Effect.catch((message) => Effect.succeed(PanelMessage.FailedLaunchMachine({ ref: { provider, id }, message })))
       )
   }))
@@ -59,12 +60,21 @@ export const webCommandLayers = (options: { readonly token: string; readonly bas
       )
   }))
 
+  // No apps when the server cannot answer: the machine list shows why.
+  const ListAppsWeb = ListApps.toLayer(Effect.gen(function*() {
+    const client = yield* HttpClient.HttpClient
+    return () =>
+      call(client, HttpClientRequest.get(`${options.baseUrl}${Paths.apps}`).pipe(withToken), Schema.Array(AppInfo)).pipe(
+        Effect.orElseSucceed(() => [])
+      )
+  }))
+
   // A browser has no terminal to hand to ssh. The page never sends this; the
   // layer exists because the shared update can run it.
   const OpenMachineWeb = OpenMachine.toLayer(({ provider, id }) =>
     Effect.succeed(PanelMessage.FailedOpenMachine({
       ref: { provider, id },
-      message: "ssh here works only in the terminal panel; use Ghostty"
+      message: "ssh here works only in the terminal panel; open the machine in an app"
     }))
   )
 
@@ -72,6 +82,7 @@ export const webCommandLayers = (options: { readonly token: string; readonly bas
     ChangeMachineStateWeb,
     LaunchMachineWeb,
     ListMachinesWeb,
+    ListAppsWeb,
     OpenMachineWeb,
     RefreshMachines.toLayer(() => Effect.void)
   )

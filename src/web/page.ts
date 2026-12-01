@@ -43,6 +43,9 @@ button:hover { border-color: var(--muted); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button.primary { border-color: var(--accent); color: var(--accent); }
 button.danger { border-color: var(--err); color: var(--err); }
+.apps { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
+.apps-label { color: var(--muted); font-size: 13px; margin-right: 4px; }
+.apps button[aria-pressed="true"] { border-color: var(--accent); background: var(--sel); font-weight: 600; }
 .confirm { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; padding: 10px 14px;
   border: 1px solid var(--accent); border-radius: 8px; }
 .confirm .question { flex: 1 1 280px; }

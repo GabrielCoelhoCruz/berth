@@ -16,7 +16,9 @@ BERTH_FAKE=1 bun run berth        # the panel, with demo machines
 BOAT_API_KEY=... bun run berth    # the panel, with your boat sandboxes
 bun run berth list                # one line per machine (--json for JSON)
 bun run berth open <id-or-name>   # wake it if needed and ssh into it
-bun run berth open <id-or-name> --in ghostty   # the same, in a new Ghostty window (macOS)
+bun run berth open <id-or-name> --in ghostty   # the same, in an app (see Apps)
+bun run berth apps                # the apps that can open a machine
+bun run berth setup ssh           # once, for T3 Code (see Apps)
 bun run berth web                 # the same panel in your browser
 ```
 
@@ -31,9 +33,32 @@ op run --env-file=.env.op -- bun run berth
 
 `berth web` serves the same panel on `http://127.0.0.1:4519` (`--port` to change it) and opens it in your browser (`--no-open` only prints the URL). The page runs the same update as the terminal panel; the server runs the same Commands, so the provider keys never reach the browser.
 
-In the browser, `g` and the Ghostty button open the machine in a new Ghostty window: a browser has no terminal to hand to `ssh`. Enter is left to the focused button.
+In the browser, `g` and the row's app button open the machine in the chosen app (see Apps): a browser has no terminal to hand to `ssh`. The "Open in" buttons choose the app. Enter is left to the focused button.
 
 The URL ends with `#t=<token>`. Every API request needs that token, and the server answers only to the Host `127.0.0.1` or `localhost`, so another web page cannot call it. berth opens the browser without putting the token in a process argument, and prints the full URL only with `--no-open`. Keep that URL private: it can stop your machines. A restart makes a new token. Two tabs cannot act on the same machine at once: the second gets "another berth page is acting on this machine".
+
+## Apps
+
+`g` opens the selected machine in an app, and the panel stays. `a` changes the app; `berth apps` lists the apps found on this computer. The first one is the default; `BERTH_APP=<id>` changes it.
+
+| Id | App | What berth does |
+|---|---|---|
+| `ghostty` | Ghostty (macOS) | A new window runs `ssh`. |
+| `terminal` | Terminal.app (macOS) | A new window runs `ssh`. macOS asks once if the app that runs berth may control Terminal. |
+| `t3code` | T3 Code (macOS) | Writes the ssh host and opens T3 Code. In T3 Code, add an SSH environment and pick the host that berth names (`berth-<provider>-<id>`). T3 Code then installs its server on the machine. |
+| any | `apps.json` | Runs your command. |
+
+T3 Code reads only `~/.ssh/config`. Run `berth setup ssh` once: it adds two lines to the top of that file (a comment and `Include ~/.ssh/berth/*.conf`). Delete them to undo. With that line, plain `ssh berth-boat-<id>` also works. berth does not change `~/.ssh/config` in any other way.
+
+To add any other app, write `~/.config/berth/apps.json` (`BERTH_APPS_FILE` to change the path). `argv[0]` is an absolute path. berth fills `{ssh}`, `{config}`, `{alias}` and `{command}` (the full shell-quoted ssh command) in each argument, with no shell in between:
+
+```json
+{ "apps": [
+  { "id": "wezterm", "label": "WezTerm", "argv": ["/usr/bin/open", "-na", "WezTerm", "--args", "start", "--", "{ssh}", "-F", "{config}", "{alias}"] }
+] }
+```
+
+This example is not tested (WezTerm is not installed here). `berth apps` shows each entry that berth cannot use, with the reason. An app whose command still runs after 3 s (a terminal in the foreground) counts as opened.
 
 ## Keys
 
@@ -41,10 +66,11 @@ The URL ends with `#t=<token>`. Every API request needs that token, and the serv
 |---|---|
 | ↑ ↓ / j k | Move |
 | Enter / o | Open `ssh` here (wakes the machine first) |
-| g | Open `ssh` in a new Ghostty window (macOS). The panel stays, so you can open many. |
+| g | Open the machine in the chosen app (see Apps). The panel stays, so you can open many. |
+| a | Choose the next app |
 | w | Wake (resume) |
 | s, then y | Stop. boat keeps the disk unless the sandbox was created with snapshots off. |
-| Esc | Close the question, or cancel the action in flight. A cancel during the wake opens no window; a Ghostty window that macOS already accepted may still appear. The provider may still finish an action it accepted. |
+| Esc | Close the question, or cancel the action in flight. A cancel during the wake opens no app; an app that macOS already started may still appear. The provider may still finish an action it accepted. |
 | r | Refresh |
 | q | Quit |
 
@@ -56,18 +82,20 @@ The URL ends with `#t=<token>`. Every API request needs that token, and the serv
 | `BERTH_FAKE` | `false` | Adds 3 demo machines. |
 | `BERTH_SSH_KEY` | `~/.ssh/id_ed25519` | The private key that ssh uses. berth sends the `.pub` file to the provider. |
 | `BERTH_SSH_DIR` | `~/.ssh/berth` | Where berth writes one ssh config and one `known_hosts` file per machine. |
+| `BERTH_APP` | the first app found | The app that `g` opens first (an id from `berth apps`). |
+| `BERTH_APPS_FILE` | `~/.config/berth/apps.json` | Your own apps (see Apps). |
 
-berth never edits `~/.ssh/config`. It runs `ssh -F ~/.ssh/berth/<alias>.conf <alias>`, and the host key from the provider is pinned in that machine's `known_hosts`.
+berth runs `ssh -F ~/.ssh/berth/<alias>.conf <alias>`, and the host key from the provider is pinned in that machine's `known_hosts`. It changes `~/.ssh/config` only when you run `berth setup ssh`.
 
 ## Layout
 
 ```
 src/domain   Schemas and typed errors
-src/core     Provider interface, boat and fake providers, Sandboxes (list, act and wait, prepare ssh), SshConfig
-src/panel    The panel's Model, Messages, query and Commands. Host-neutral, for a browser panel later.
+src/core     Provider interface, boat and fake providers, Sandboxes (list, act and wait, prepare ssh), SshConfig, SshInclude, Opener (apps)
+src/panel    The panel's Model, Messages, queries and Commands. Host-neutral: both panels share it.
 src/tui      The OpenTUI component, the Command layers, ssh handoff
 src/web      The browser component, its HTTP Command layers, and the `berth web` server
-src/cli      Entry: `berth`, `berth list`, `berth open`
+src/cli      Entry: `berth`, `list`, `open`, `apps`, `setup ssh`, `web`
 ```
 
 ## Develop

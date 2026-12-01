@@ -41,10 +41,16 @@ export class SshSetupFailed extends Schema.TaggedError<SshSetupFailed>()("SshSet
   detail: Schema.String
 }) {}
 
-// A terminal app (Ghostty) could not open a window for the session.
+// An app (Ghostty, T3 Code, ...) could not open the session.
 export class OpenFailed extends Schema.TaggedError<OpenFailed>()("OpenFailed", {
   ref: MachineRef,
   app: Schema.String,
+  detail: Schema.String
+}) {}
+
+// `berth setup ssh` could not add its Include to ~/.ssh/config.
+export class SshIncludeFailed extends Schema.TaggedError<SshIncludeFailed>()("SshIncludeFailed", {
+  file: Schema.String,
   detail: Schema.String
 }) {}
 

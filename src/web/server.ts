@@ -1,9 +1,11 @@
 // `berth web`: a server on 127.0.0.1 that serves the browser panel and runs
 // its Commands. The provider keys stay in this process.
 import { timingSafeEqual } from "node:crypto"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { AppInfo } from "#domain/App"
 import { ChangeMachineState, LaunchMachine, PanelMessage, Snapshot } from "#panel/Panel"
+import { Apps } from "#core/Opener"
 import { Sandboxes } from "#core/Sandboxes"
 import { ChangeMachineStateLive, LaunchMachineLive } from "../tui/layers.ts"
 import { ChangeArgs, LaunchArgs, Paths, TOKEN_HEADER } from "./protocol.ts"
@@ -34,6 +36,7 @@ export const webApp = (options: {
 }) =>
   Layer.unwrap(Effect.gen(function*() {
     const sandboxes = yield* Sandboxes
+    const apps = yield* Apps
     const commands = yield* Effect.context<ChangeMachineState | LaunchMachine>()
     const clientJs = yield* Effect.cached(options.clientJs)
     // A DNS rebinding attack reaches 127.0.0.1 with another Host header.
@@ -79,6 +82,11 @@ export const webApp = (options: {
         "GET",
         Paths.machines,
         guarded(true, Effect.flatMap(sandboxes.listAll, HttpServerResponse.schemaJson(Snapshot)))
+      ),
+      HttpRouter.route(
+        "GET",
+        Paths.apps,
+        guarded(true, HttpServerResponse.schemaJson(Schema.Array(AppInfo))(apps.list))
       ),
       // The same Commands as the terminal panel. If the browser cancels the
       // request (Esc), the request fiber is interrupted, and so is the Command.

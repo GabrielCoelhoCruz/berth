@@ -5,8 +5,9 @@ import { Argument, Command, Flag } from "effect/cli"
 import { describeFailure, MachineNotFound } from "#domain/errors"
 import type { Machine } from "#domain/Machine"
 import { Sandboxes } from "#core/Sandboxes"
-import { TerminalOpener } from "#core/Opener"
-import { SandboxesLive, TerminalOpenerLive } from "../app/live.ts"
+import { Apps } from "#core/Opener"
+import { SshInclude } from "#core/SshInclude"
+import { AppsLive, SandboxesLive, SshIncludeLive } from "../app/live.ts"
 import { SshRunner, SshRunnerPlain } from "../tui/layers.ts"
 import { runPanel } from "../tui/run.ts"
 import { serveWeb } from "../web/serve.ts"
@@ -39,8 +40,8 @@ const open = Command.make(
   "open",
   {
     machine: Argument.String("machine").pipe(Argument.withDescription("Machine id or name")),
-    where: Flag.Literals("in", ["here", "ghostty"]).pipe(
-      Flag.withDescription("here: ssh in this terminal. ghostty: ssh in a new Ghostty window (macOS)"),
+    where: Flag.String("in").pipe(
+      Flag.withDescription("here: ssh in this terminal. Or an app id from `berth apps`, such as ghostty or t3code"),
       Flag.withDefault("here")
     )
   },
@@ -54,14 +55,14 @@ const open = Command.make(
       for (const failure of snapshot.failures) yield* Console.error(`! ${failure.message}`)
       return yield* Effect.fail(new MachineNotFound({ ref: { provider: "boat", id: machine } }))
     }
-    const opener = yield* TerminalOpener
     // A launch that cannot work must not wake the machine.
-    if (where === "ghostty") yield* opener.check(found.ref)
+    const opener = where === "here" ? null : yield* (yield* Apps).find(found.ref, where)
+    if (opener !== null) yield* opener.check(found.ref)
     yield* Console.error(`opening ${found.name} (${found.ref.provider} ${found.ref.id})…`)
     const target = yield* sandboxes.prepareSsh(found.ref)
-    if (where === "ghostty") {
-      yield* opener.open(found.ref, target)
-      return yield* Console.error(`opened ${found.name} in Ghostty`)
+    if (opener !== null) {
+      const next = yield* opener.open(found.ref, target)
+      return yield* Console.error(next === null ? `opened ${found.name} in ${opener.label}` : `${found.name} is ready; ${next}`)
     }
     const exitCode = yield* runner.run(found.ref, target)
     // Scripts see what ssh returned.
@@ -71,8 +72,49 @@ const open = Command.make(
         process.exitCode = exitCode
       })
     }
-  }, (effect) => effect.pipe(Effect.tapError((failure) => Console.error(describeFailure(failure)))))
-).pipe(Command.withDescription("Wake a machine if needed and ssh into it, here or in a new Ghostty window"))
+  }, (effect) =>
+    // The line says why; exit 1 without a stack trace.
+    effect.pipe(Effect.catch((failure) =>
+      Effect.andThen(Console.error(describeFailure(failure)), Effect.sync(() => {
+        process.exitCode = 1
+      }))
+    )))
+).pipe(Command.withDescription("Wake a machine if needed and ssh into it, here or in an app"))
+
+const apps = Command.make(
+  "apps",
+  {},
+  Effect.fn(function*() {
+    const found = yield* Apps
+    for (const [i, app] of found.list.entries()) yield* Console.log(`${app.id.padEnd(12)} ${app.label}${i === 0 ? "  (default)" : ""}`)
+    if (found.list.length === 0) yield* Console.error("no app found; berth knows Ghostty, Terminal and T3 Code on macOS, and apps.json")
+    for (const problem of found.problems) yield* Console.error(`! ${problem}`)
+  })
+).pipe(Command.withDescription("List the apps that can open a machine; BERTH_APP picks the default"))
+
+const setupSsh = Command.make(
+  "ssh",
+  {},
+  Effect.fn(function*() {
+    const include = yield* SshInclude
+    const result = yield* include.install
+    yield* Console.error(
+      result === "added"
+        ? "added one Include line to the top of ~/.ssh/config; T3 Code and plain ssh now see berth machines"
+        : "~/.ssh/config already includes the berth machines"
+    )
+  }, (effect) =>
+    effect.pipe(Effect.catch((failure) =>
+      Effect.andThen(Console.error(`berth setup ssh: cannot change ${failure.file} (${failure.detail})`), Effect.sync(() => {
+        process.exitCode = 1
+      }))
+    )))
+).pipe(Command.withDescription("Add one Include line to ~/.ssh/config, so T3 Code and other apps can reach berth machines"))
+
+const setup = Command.make("setup").pipe(
+  Command.withDescription("One-time setup steps"),
+  Command.withSubcommands([setupSsh])
+)
 
 const web = Command.make(
   "web",
@@ -93,11 +135,11 @@ const web = Command.make(
 
 const berth = Command.make("berth", {}, () => runPanel).pipe(
   Command.withDescription("One panel for your cloud sandboxes. Run with no command to open the panel."),
-  Command.withSubcommands([list, open, web])
+  Command.withSubcommands([list, open, apps, web, setup])
 )
 
 berth.pipe(
   Command.run({ version: "0.0.0" }),
-  Effect.provide(Layer.mergeAll(SandboxesLive, SshRunnerPlain, TerminalOpenerLive).pipe(Layer.provideMerge(BunServices.layer))),
+  Effect.provide(Layer.mergeAll(SandboxesLive, SshRunnerPlain, AppsLive, SshIncludeLive).pipe(Layer.provideMerge(BunServices.layer))),
   BunRuntime.runMain
 )

@@ -16,10 +16,11 @@ const machine = (id: string, name: string, status: Machine["status"]): Machine =
   size: "4 vCPU / 8 GB"
 })
 
-const start: PanelModel = { selected: null, pending: [], confirmStop: null, notice: null }
+const start: PanelModel = { selected: null, pending: [], confirmStop: null, notice: null, app: null }
+const apps = [{ id: "ghostty", label: "Ghostty" }, { id: "t3code", label: "T3 Code" }]
 const snapshot = { machines: [machine("bx_on", "api", "running"), machine("bx_off", "old", "stopped")], failures: [] }
 
-const loaded = () => Effect.map(HtmlScene.make(WebPanelNoDeps, {}), (s) => s.given(start, { machines: snapshot }))
+const loaded = () => Effect.map(HtmlScene.make(WebPanelNoDeps, {}), (s) => s.given(start, { machines: snapshot, apps }))
 const button = (name: string) => HtmlLocator.role("button", { name })
 
 describe("Web panel", () => {
@@ -35,17 +36,17 @@ describe("Web panel", () => {
     Effect.gen(function*() {
       const s = yield* loaded()
       s.click(button("Open old in Ghostty"))
-        .expectExact(LaunchMachine.make({ provider: "boat", id: "bx_off" }))
-        .resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: { provider: "boat", id: "bx_off" } }))
+        .expectExact(LaunchMachine.make({ provider: "boat", id: "bx_off", app: "ghostty" }))
+        .resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: { provider: "boat", id: "bx_off" }, app: "Ghostty", next: null }))
         .expect(HtmlLocator.role("status")).toHaveText("opened old in Ghostty")
     }).pipe(Effect.scoped))
 
-  it.effect("g opens the selected machine in Ghostty: a browser has no terminal for ssh here", () =>
+  it.effect("g opens the selected machine in the chosen app: a browser has no terminal for ssh here", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
       s.fireDocument("keydown", { key: "j" }).fireDocument("keydown", { key: "g" })
-        .expectExact(LaunchMachine.make({ provider: "boat", id: "bx_off" }))
-        .resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: { provider: "boat", id: "bx_off" } }))
+        .expectExact(LaunchMachine.make({ provider: "boat", id: "bx_off", app: "ghostty" }))
+        .resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: { provider: "boat", id: "bx_off" }, app: "Ghostty", next: null }))
     }).pipe(Effect.scoped))
 
   it.effect("Stop asks first; the confirm button stops, Keep running does not", () =>
@@ -87,16 +88,16 @@ describe("Web panel", () => {
   it.effect("a provider failure and an unreachable server are shown", () =>
     Effect.gen(function*() {
       const s = yield* HtmlScene.make(WebPanelNoDeps, {})
-      s.given(start, { machines: { machines: [], failures: [{ provider: "berth", message: "cannot reach the berth server" }] } })
+      s.given(start, { machines: { machines: [], failures: [{ provider: "berth", message: "cannot reach the berth server" }] }, apps })
         .expect(HtmlLocator.role("alert")).toHaveText(/cannot reach the berth server/)
     }).pipe(Effect.scoped))
 })
 
 describe("Web panel buttons on a machine in transition", () => {
-  it.effect("a starting machine has neither Wake nor Stop, only Ghostty", () =>
+  it.effect("a starting machine has neither Wake nor Stop, only the open button", () =>
     Effect.gen(function*() {
       const s = yield* HtmlScene.make(WebPanelNoDeps, {})
-      s.given(start, { machines: { machines: [machine("bx_up", "booting", "starting")], failures: [] } })
+      s.given(start, { machines: { machines: [machine("bx_up", "booting", "starting")], failures: [] }, apps })
         .expect(button("Wake booting")).toBeAbsent()
         .expect(button("Stop booting")).toBeAbsent()
         .expect(button("Open booting in Ghostty")).toExist()
@@ -108,5 +109,44 @@ describe("Web panel keys and focused buttons", () => {
     Effect.gen(function*() {
       const s = yield* loaded()
       s.fireDocument("keydown", { key: "Enter" }).expectIgnored().expectNone()
+    }).pipe(Effect.scoped))
+})
+
+describe("Web panel app choice", () => {
+  const appButton = (name: string) => HtmlLocator.role("button", { name: `Open in ${name}` })
+
+  it.effect("the app buttons show the choice; a click changes what the row button opens", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.expect(appButton("Ghostty")).toHaveAttribute("aria-pressed", "true")
+        .expect(appButton("T3 Code")).toHaveAttribute("aria-pressed", "false")
+        .click(appButton("T3 Code"))
+        .expect(appButton("T3 Code")).toHaveAttribute("aria-pressed", "true")
+        .click(button("Open old in T3 Code"))
+        .expectExact(LaunchMachine.make({ provider: "boat", id: "bx_off", app: "t3code" }))
+        .resolve(
+          LaunchMachine,
+          PanelMessage.SucceededLaunchMachine({
+            ref: { provider: "boat", id: "bx_off" },
+            app: "T3 Code",
+            next: "in T3 Code, add an SSH environment and pick berth-boat-bx_off"
+          })
+        )
+        .expect(HtmlLocator.role("status")).toHaveText("old is ready; in T3 Code, add an SSH environment and pick berth-boat-bx_off")
+    }).pipe(Effect.scoped))
+
+  it.effect("a changes the app from the keyboard", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.fireDocument("keydown", { key: "a" })
+        .expect(button("Open old in T3 Code")).toExist()
+    }).pipe(Effect.scoped))
+
+  it.effect("with no app installed the page says so and has no open buttons", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(WebPanelNoDeps, {})
+      s.given(start, { machines: snapshot, apps: [] })
+        .expect(Locator.text("no app to open machines in", { exact: false })).toExist()
+        .expect(button("Open old in Ghostty")).toBeAbsent()
     }).pipe(Effect.scoped))
 })

@@ -7,6 +7,7 @@ export const Paths = {
   machines: "/api/machines",
   change: "/api/change",
   launch: "/api/launch",
+  apps: "/api/apps",
   client: "/client.js"
 } as const
 
@@ -14,7 +15,7 @@ export const Paths = {
 export const TOKEN_HEADER = "x-berth-token"
 
 export const ChangeArgs = Schema.Struct({ provider: ProviderId, id: Schema.String, action: MachineAction })
-export const LaunchArgs = Schema.Struct({ provider: ProviderId, id: Schema.String })
+export const LaunchArgs = Schema.Struct({ provider: ProviderId, id: Schema.String, app: Schema.String })
 
 // The token is in the URL fragment (`#t=...`), which the browser never sends
 // to a server, so it stays out of logs and of the page HTML.

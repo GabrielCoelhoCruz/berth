@@ -2,9 +2,9 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { ActionNotAllowed, OpenFailed, SshSetupFailed } from "#domain/errors"
 import type { Machine } from "#domain/Machine"
-import { TerminalOpener } from "#core/Opener"
+import { Apps, makeApps } from "#core/Opener"
 import { Sandboxes } from "#core/Sandboxes"
-import { ChangeMachineState, LaunchMachine, ListMachines, OpenMachine, PanelMessage } from "#panel/Panel"
+import { ChangeMachineState, LaunchMachine, ListApps, ListMachines, OpenMachine, PanelMessage } from "#panel/Panel"
 import { commandLayers, SshRunner } from "./layers.ts"
 
 const on: Machine = {
@@ -32,23 +32,31 @@ const recordingRunner = (exitCode: number) => {
   return { runs, layer }
 }
 
+// One installed app, Ghostty, that records what it opens.
 const recordingOpener = (fail?: string, checkFail?: string) => {
   const opens: Array<string> = []
-  const layer = Layer.succeed(TerminalOpener)({
-    check: (ref) =>
-      checkFail === undefined ? Effect.void : Effect.fail(new OpenFailed({ ref, app: "Ghostty", detail: checkFail })),
-    open: (ref, target) =>
-      fail === undefined
-        ? Effect.sync(() => void opens.push(`${target.configFile} ${target.alias}`))
-        : Effect.fail(new OpenFailed({ ref, app: "Ghostty", detail: fail }))
-  })
+  const layer = Layer.succeed(Apps)(makeApps({
+    apps: [{
+      id: "ghostty",
+      label: "Ghostty",
+      installed: () => true,
+      check: (ref) =>
+        checkFail === undefined ? Effect.void : Effect.fail(new OpenFailed({ ref, app: "Ghostty", detail: checkFail })),
+      open: (ref, target) =>
+        fail === undefined
+          ? Effect.sync(() => (opens.push(`${target.configFile} ${target.alias}`), null))
+          : Effect.fail(new OpenFailed({ ref, app: "Ghostty", detail: fail }))
+    }],
+    preferred: undefined,
+    problems: []
+  }))
   return { opens, layer }
 }
 
 const build = (
   sandboxes: Layer.Layer<Sandboxes>,
   runner: Layer.Layer<SshRunner>,
-  opener: Layer.Layer<TerminalOpener> = recordingOpener().layer
+  opener: Layer.Layer<Apps> = recordingOpener().layer
 ) => commandLayers.pipe(Layer.provide(Layer.mergeAll(sandboxes, runner, opener)))
 
 describe("ChangeMachineState layer", () => {
@@ -110,8 +118,8 @@ describe("LaunchMachine layer", () => {
   it.effect("prepares ssh and opens it in a new window", () => {
     const opener = recordingOpener()
     return Effect.gen(function*() {
-      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on" }).effect
-      assert.deepStrictEqual(message, PanelMessage.SucceededLaunchMachine({ ref: { provider: "boat", id: "bx_on" } }))
+      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on", app: "ghostty" }).effect
+      assert.deepStrictEqual(message, PanelMessage.SucceededLaunchMachine({ ref: { provider: "boat", id: "bx_on" }, app: "Ghostty", next: null }))
       assert.deepStrictEqual(opener.opens, ["/tmp/berth-boat-bx_on.conf berth-boat-bx_on"])
     }).pipe(Effect.provide(build(fakeSandboxes(), recordingRunner(0).layer, opener.layer)))
   })
@@ -119,7 +127,7 @@ describe("LaunchMachine layer", () => {
   it.effect("opens no window when the setup fails", () => {
     const opener = recordingOpener()
     return Effect.gen(function*() {
-      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on" }).effect
+      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on", app: "ghostty" }).effect
       assert.deepStrictEqual(message, PanelMessage.FailedLaunchMachine({
         ref: { provider: "boat", id: "bx_on" },
         message: "bx_on: ssh setup failed (machine_not_running)"
@@ -134,7 +142,7 @@ describe("LaunchMachine layer", () => {
 
   it.effect("turns an opener failure into a readable line", () =>
     Effect.gen(function*() {
-      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on" }).effect
+      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on", app: "ghostty" }).effect
       assert.deepStrictEqual(message, PanelMessage.FailedLaunchMachine({
         ref: { provider: "boat", id: "bx_on" },
         message: "bx_on: cannot open Ghostty (not installed)"
@@ -145,7 +153,7 @@ describe("LaunchMachine layer, before the wake", () => {
   it.effect("a launch that cannot work does not wake the machine", () => {
     const prepared: Array<string> = []
     return Effect.gen(function*() {
-      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on" }).effect
+      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on", app: "ghostty" }).effect
       assert.deepStrictEqual(message, PanelMessage.FailedLaunchMachine({
         ref: { provider: "boat", id: "bx_on" },
         message: "bx_on: cannot open Ghostty (the Ghostty opener needs macOS)"
@@ -159,5 +167,29 @@ describe("LaunchMachine layer, before the wake", () => {
       recordingOpener(undefined, "the Ghostty opener needs macOS").layer
     )))
   })
+
+  it.effect("an app that is not installed does not wake the machine either", () => {
+    const prepared: Array<string> = []
+    return Effect.gen(function*() {
+      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on", app: "t3code" }).effect
+      assert.deepStrictEqual(message, PanelMessage.FailedLaunchMachine({
+        ref: { provider: "boat", id: "bx_on" },
+        message: "bx_on: cannot open t3code (not installed here; installed: ghostty)"
+      }))
+      assert.deepStrictEqual(prepared, [])
+    }).pipe(Effect.provide(build(
+      fakeSandboxes({
+        prepareSsh: (ref) => Effect.sync(() => (prepared.push(ref.id), { alias: "a", configFile: "/tmp/a.conf" }))
+      }),
+      recordingRunner(0).layer
+    )))
+  })
+})
+
+describe("ListApps layer", () => {
+  it.effect("lists the installed apps", () =>
+    Effect.gen(function*() {
+      assert.deepStrictEqual(yield* ListApps.use((fetch) => fetch({})), [{ id: "ghostty", label: "Ghostty" }])
+    }).pipe(Effect.provide(build(fakeSandboxes(), recordingRunner(0).layer))))
 })
 })
