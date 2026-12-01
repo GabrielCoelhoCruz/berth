@@ -9,6 +9,7 @@ import { TerminalOpener } from "#core/Opener"
 import { SandboxesLive, TerminalOpenerLive } from "../app/live.ts"
 import { SshRunner, SshRunnerPlain } from "../tui/layers.ts"
 import { runPanel } from "../tui/run.ts"
+import { serveWeb } from "../web/serve.ts"
 
 const row = (m: Machine) =>
   [m.ref.provider.padEnd(9), m.ref.id.padEnd(14), m.status.padEnd(9), m.providerState.padEnd(12), m.name].join(" ")
@@ -73,9 +74,18 @@ const open = Command.make(
   }, (effect) => effect.pipe(Effect.tapError((failure) => Console.error(describeFailure(failure)))))
 ).pipe(Command.withDescription("Wake a machine if needed and ssh into it, here or in a new Ghostty window"))
 
+const web = Command.make(
+  "web",
+  {
+    port: Flag.Int("port").pipe(Flag.withDescription("Port on 127.0.0.1"), Flag.withDefault(4519)),
+    noOpen: Flag.Boolean("no-open").pipe(Flag.withDescription("Print the URL, do not open a browser"), Flag.withDefault(false))
+  },
+  ({ port, noOpen }) => serveWeb({ port, open: !noOpen })
+).pipe(Command.withDescription("The same panel in your browser, served on 127.0.0.1"))
+
 const berth = Command.make("berth", {}, () => runPanel).pipe(
   Command.withDescription("One panel for your cloud sandboxes. Run with no command to open the panel."),
-  Command.withSubcommands([list, open])
+  Command.withSubcommands([list, open, web])
 )
 
 berth.pipe(

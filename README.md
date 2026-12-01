@@ -17,6 +17,7 @@ BOAT_API_KEY=... bun run berth    # the panel, with your boat sandboxes
 bun run berth list                # one line per machine (--json for JSON)
 bun run berth open <id-or-name>   # wake it if needed and ssh into it
 bun run berth open <id-or-name> --in ghostty   # the same, in a new Ghostty window (macOS)
+bun run berth web                 # the same panel in your browser
 ```
 
 To keep the key in 1Password:
@@ -25,6 +26,14 @@ To keep the key in 1Password:
 echo 'BOAT_API_KEY=op://<vault>/<item>/credential' > .env.op
 op run --env-file=.env.op -- bun run berth
 ```
+
+## Browser panel
+
+`berth web` serves the same panel on `http://127.0.0.1:4519` (`--port` to change it) and opens it in your browser (`--no-open` only prints the URL). The page runs the same update as the terminal panel; the server runs the same Commands, so the provider keys never reach the browser.
+
+In the browser, Enter and the Ghostty button open the machine in a new Ghostty window: a browser has no terminal to hand to `ssh`.
+
+The URL ends with `#t=<token>`. Every API request needs that token, and the server answers only to the Host `127.0.0.1` or `localhost`, so another web page cannot call it. Keep the URL private: it can stop your machines. A restart makes a new token.
 
 ## Keys
 
@@ -57,6 +66,7 @@ src/domain   Schemas and typed errors
 src/core     Provider interface, boat and fake providers, Sandboxes (list, act and wait, prepare ssh), SshConfig
 src/panel    The panel's Model, Messages, query and Commands. Host-neutral, for a browser panel later.
 src/tui      The OpenTUI component, the Command layers, ssh handoff
+src/web      The browser component, its HTTP Command layers, and the `berth web` server
 src/cli      Entry: `berth`, `berth list`, `berth open`
 ```
 

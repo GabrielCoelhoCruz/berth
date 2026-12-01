@@ -115,7 +115,7 @@ export const SshRunnerOpenTui = (renderer: OT.CliRenderer) => {
   )
 }
 
-const ChangeMachineStateLive = ChangeMachineState.toLayer(
+export const ChangeMachineStateLive = ChangeMachineState.toLayer(
   Effect.gen(function*() {
     const sandboxes = yield* Sandboxes
     return ({ provider, id, action }) =>
@@ -144,7 +144,7 @@ const OpenMachineLive = OpenMachine.toLayer(
   })
 )
 
-const LaunchMachineLive = LaunchMachine.toLayer(
+export const LaunchMachineLive = LaunchMachine.toLayer(
   Effect.gen(function*() {
     const sandboxes = yield* Sandboxes
     const opener = yield* TerminalOpener

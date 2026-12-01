@@ -9,7 +9,8 @@ export const MachinesTag = Query.Tag("machines")
 
 export const Snapshot = Schema.Struct({
   machines: Schema.Array(Machine),
-  failures: Schema.Array(Schema.Struct({ provider: ProviderId, message: Schema.String }))
+  // A provider id, or "berth" when the browser cannot reach `berth web`.
+  failures: Schema.Array(Schema.Struct({ provider: Schema.String, message: Schema.String }))
 })
 
 export class ListMachines extends Query.Service<ListMachines>()("berth/ListMachines", {
@@ -36,14 +37,17 @@ export const PanelModel = Schema.Struct({
 export type PanelModel = typeof PanelModel.Type
 
 // One Message for every host (see the R1 spike): a host ignores the tags it has no key for.
+// `ref: null` acts on the selected row (a key); a ref acts on that row (a row's button).
+const Target = { ref: Schema.NullOr(MachineRef) }
+
 export const PanelMessage = UiSchema.TaggedEnum({
   MovedSelection: { delta: Schema.Number },
-  PressedResume: {},
-  PressedStop: {},
+  PressedResume: Target,
+  PressedStop: Target,
   PressedConfirm: {},
   PressedEscape: {},
   PressedOpen: {},
-  PressedLaunch: {},
+  PressedLaunch: Target,
   PressedRefresh: {},
   PressedQuit: {},
   SucceededChangeMachineState: { ref: MachineRef, action: MachineAction },
@@ -109,6 +113,10 @@ export const selectedIndex = (model: PanelModel, machines: ReadonlyArray<Machine
 export const selectedMachine = (model: PanelModel, machines: ReadonlyArray<Machine>): Machine | undefined =>
   machines[selectedIndex(model, machines)]
 
+// The machine a key or a row's button acts on.
+const targetOf = (model: PanelModel, machines: ReadonlyArray<Machine>, ref: MachineRef | null): Machine | undefined =>
+  ref === null ? selectedMachine(model, machines) : machines.find((m) => sameRef(m.ref, ref))
+
 const nameOf = (machines: ReadonlyArray<Machine>, ref: MachineRef): string =>
   machines.find((m) => sameRef(m.ref, ref))?.name ?? ref.id
 
@@ -132,25 +140,30 @@ export const panelUpdate = {
     return $.evolve({ selected: machines[next]!.ref, confirmStop: null })
   }),
 
-  PressedResume: PanelDef.update("PressedResume", ($) => {
-    const machine = selectedMachine($.model, machinesOf($.queries))
+  PressedResume: PanelDef.update("PressedResume", ($, { ref }) => {
+    const machine = targetOf($.model, machinesOf($.queries), ref)
     if (machine === undefined) return $.model
     const busy = pendingOn($.model, machine.ref)
     if (busy !== undefined) return $.evolve({ notice: info(`${machine.name} is busy: ${busy.action}`) })
     if (machine.status === "running" || machine.status === "busy") {
       return $.evolve({ notice: info(`${machine.name} is already running`) })
     }
-    return $.evolve({ pending: (p) => [...p, { ref: machine.ref, action: "resume" as const }], confirmStop: null, notice: null })
+    return $.evolve({
+      selected: machine.ref,
+      pending: (p) => [...p, { ref: machine.ref, action: "resume" as const }],
+      confirmStop: null,
+      notice: null
+    })
       .run(ChangeMachineState.make({ ...machine.ref, action: "resume" }))
   }),
 
-  PressedStop: PanelDef.update("PressedStop", ($) => {
-    const machine = selectedMachine($.model, machinesOf($.queries))
+  PressedStop: PanelDef.update("PressedStop", ($, { ref }) => {
+    const machine = targetOf($.model, machinesOf($.queries), ref)
     if (machine === undefined) return $.model
     const busy = pendingOn($.model, machine.ref)
     if (busy !== undefined) return $.evolve({ notice: info(`${machine.name} is busy: ${busy.action}`) })
     if (machine.status === "stopped") return $.evolve({ notice: info(`${machine.name} is already stopped`) })
-    return $.evolve({ confirmStop: machine.ref, notice: null })
+    return $.evolve({ selected: machine.ref, confirmStop: machine.ref, notice: null })
   }),
 
   PressedConfirm: PanelDef.update("PressedConfirm", ($) => {
@@ -219,12 +232,17 @@ export const panelUpdate = {
   }),
 
   // A new window does not need this terminal, so it can run beside an ssh here.
-  PressedLaunch: PanelDef.update("PressedLaunch", ($) => {
-    const machine = selectedMachine($.model, machinesOf($.queries))
+  PressedLaunch: PanelDef.update("PressedLaunch", ($, { ref }) => {
+    const machine = targetOf($.model, machinesOf($.queries), ref)
     if (machine === undefined) return $.model
     const busy = pendingOn($.model, machine.ref)
     if (busy !== undefined) return $.evolve({ notice: info(`${machine.name} is busy: ${busy.action}`) })
-    return $.evolve({ pending: (p) => [...p, { ref: machine.ref, action: "launch" as const }], confirmStop: null, notice: null })
+    return $.evolve({
+      selected: machine.ref,
+      pending: (p) => [...p, { ref: machine.ref, action: "launch" as const }],
+      confirmStop: null,
+      notice: null
+    })
       .run(LaunchMachine.make(machine.ref))
   }),
 

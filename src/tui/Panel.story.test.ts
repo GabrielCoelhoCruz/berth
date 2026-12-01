@@ -45,7 +45,7 @@ describe("Panel actions", () => {
     Effect.gen(function*() {
       const s = yield* loaded()
       s.send(PanelMessage.MovedSelection({ delta: 1 }))
-      s.send(PanelMessage.PressedResume())
+      s.send(PanelMessage.PressedResume({ ref: null }))
       assert.deepStrictEqual(s.model.pending, [{ ref: { provider: "boat", id: "bx_off" }, action: "resume" }])
       s.expectExact(ChangeMachineState)
       assert.deepStrictEqual(s.pending[0]?.command.args, { provider: "boat", id: "bx_off", action: "resume" })
@@ -57,7 +57,7 @@ describe("Panel actions", () => {
   it.effect("resume on a running machine only says so", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.PressedResume())
+      s.send(PanelMessage.PressedResume({ ref: null }))
       s.expectNone()
       assert.deepStrictEqual(s.model.notice, { kind: "info", text: "name-bx_on is already running" })
     }))
@@ -65,7 +65,7 @@ describe("Panel actions", () => {
   it.effect("stop asks first, and runs only after the confirmation", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.PressedStop())
+      s.send(PanelMessage.PressedStop({ ref: null }))
       s.expectNone()
       assert.deepStrictEqual(s.model.confirmStop, { provider: "boat", id: "bx_on" })
       s.send(PanelMessage.PressedConfirm())
@@ -84,7 +84,7 @@ describe("Panel actions", () => {
   it.effect("Escape closes the stop confirmation without stopping", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.PressedStop()).send(PanelMessage.PressedEscape())
+      s.send(PanelMessage.PressedStop({ ref: null })).send(PanelMessage.PressedEscape())
       assert.strictEqual(s.model.confirmStop, null)
       s.expectNone()
     }))
@@ -92,7 +92,7 @@ describe("Panel actions", () => {
   it.effect("Escape stops waiting, says the provider may still finish, and refreshes", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedResume())
+      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedResume({ ref: null }))
       s.send(PanelMessage.PressedEscape())
       assert.deepStrictEqual(s.interrupted.map((c) => c.args), [{ provider: "boat", id: "bx_off", action: "resume" }])
       assert.deepStrictEqual(s.model.pending, [])
@@ -106,7 +106,7 @@ describe("Panel actions", () => {
   it.effect("s, Enter, y: opening closes the stop question, so y stops nothing", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.PressedStop()).send(PanelMessage.PressedOpen()).send(PanelMessage.PressedConfirm())
+      s.send(PanelMessage.PressedStop({ ref: null })).send(PanelMessage.PressedOpen()).send(PanelMessage.PressedConfirm())
       assert.strictEqual(s.model.confirmStop, null)
       s.expectExact(OpenMachine)
       assert.deepStrictEqual(s.model.pending, [{ ref: { provider: "boat", id: "bx_on" }, action: "open" }])
@@ -137,7 +137,7 @@ describe("Panel actions", () => {
   it.effect("y does not stop a machine whose row left the list", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.PressedStop())
+      s.send(PanelMessage.PressedStop({ ref: null }))
       s.loaded("machines", { machines: [machine("bx_off", "stopped")], failures: [] })
       s.send(PanelMessage.PressedConfirm())
       s.expectNone()
@@ -157,8 +157,8 @@ describe("Panel actions", () => {
   it.effect("a second action on a busy machine is refused", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedResume())
-      s.send(PanelMessage.PressedResume())
+      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedResume({ ref: null }))
+      s.send(PanelMessage.PressedResume({ ref: null }))
       assert.strictEqual(s.pending.length, 1)
       assert.deepStrictEqual(s.model.notice, { kind: "info", text: "name-bx_off is busy: resume" })
       s.send(PanelMessage.PressedEscape())
@@ -193,7 +193,7 @@ describe("Panel open in Ghostty", () => {
   it.effect("g runs LaunchMachine and says where the session went", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.PressedLaunch())
+      s.send(PanelMessage.PressedLaunch({ ref: null }))
       s.expectExact(LaunchMachine)
       assert.deepStrictEqual(s.pending[0]?.command.args, on)
       assert.deepStrictEqual(s.model.pending, [{ ref: on, action: "launch" }])
@@ -206,7 +206,7 @@ describe("Panel open in Ghostty", () => {
     Effect.gen(function*() {
       const s = yield* loaded()
       s.send(PanelMessage.PressedOpen())
-      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedLaunch())
+      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedLaunch({ ref: null }))
       assert.deepStrictEqual(s.model.pending, [{ ref: on, action: "open" }, { ref: off, action: "launch" }])
       assert.strictEqual(s.pending.length, 2)
       s.resolve(OpenMachine, PanelMessage.SucceededOpenMachine({ ref: on, exitCode: 0 }))
@@ -216,11 +216,11 @@ describe("Panel open in Ghostty", () => {
   it.effect("stop and a second g on a machine that is opening are refused", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.PressedLaunch())
-      s.send(PanelMessage.PressedStop())
+      s.send(PanelMessage.PressedLaunch({ ref: null }))
+      s.send(PanelMessage.PressedStop({ ref: null }))
       assert.strictEqual(s.model.confirmStop, null)
       assert.deepStrictEqual(s.model.notice, { kind: "info", text: "name-bx_on is busy: launch" })
-      s.send(PanelMessage.PressedLaunch())
+      s.send(PanelMessage.PressedLaunch({ ref: null }))
       assert.strictEqual(s.pending.length, 1)
       s.resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: on }))
     }))
@@ -228,7 +228,7 @@ describe("Panel open in Ghostty", () => {
   it.effect("Escape while the machine wakes cancels the window and refreshes", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedLaunch())
+      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedLaunch({ ref: null }))
       s.send(PanelMessage.PressedEscape())
       assert.deepStrictEqual(s.interrupted.map((c) => c.args), [off])
       assert.deepStrictEqual(s.model.pending, [])
@@ -242,7 +242,7 @@ describe("Panel open in Ghostty", () => {
   it.effect("Escape cancels a launch whose row left the list", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.PressedLaunch())
+      s.send(PanelMessage.PressedLaunch({ ref: null }))
       s.loaded("machines", { machines: [machine("bx_off", "stopped")], failures: [{ provider: "boat", message: "boat: HTTP 503" }] })
       s.send(PanelMessage.PressedEscape())
       assert.deepStrictEqual(s.interrupted.map((c) => c.args), [on])
@@ -257,7 +257,7 @@ describe("Panel open in Ghostty", () => {
   it.effect("a Ghostty error stays on screen when an ssh here ends after it", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.PressedLaunch())
+      s.send(PanelMessage.PressedLaunch({ ref: null }))
       s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedOpen())
       s.resolve(LaunchMachine, PanelMessage.FailedLaunchMachine({ ref: on, message: "bx_on: cannot open Ghostty (boom)" }))
       s.resolve(OpenMachine, PanelMessage.SucceededOpenMachine({ ref: off, exitCode: 0 }))
@@ -270,7 +270,7 @@ describe("Panel open in Ghostty", () => {
   it.effect("a failed launch shows the reason", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.send(PanelMessage.PressedLaunch())
+      s.send(PanelMessage.PressedLaunch({ ref: null }))
       s.resolve(LaunchMachine, PanelMessage.FailedLaunchMachine({ ref: on, message: "bx_on: cannot open Ghostty (not installed)" }))
       assert.deepStrictEqual(s.model.pending, [])
       assert.deepStrictEqual(s.model.notice, { kind: "error", text: "bx_on: cannot open Ghostty (not installed)" })
@@ -282,8 +282,8 @@ describe("Panel keys with no machine", () => {
     Effect.gen(function*() {
       const s = yield* Story.make(PanelNoDeps, {})
       s.given(start, { machines: { machines: [], failures: [] } })
-      s.send(PanelMessage.PressedResume()).send(PanelMessage.PressedOpen()).send(PanelMessage.PressedStop())
-        .send(PanelMessage.PressedLaunch())
+      s.send(PanelMessage.PressedResume({ ref: null })).send(PanelMessage.PressedOpen()).send(PanelMessage.PressedStop({ ref: null }))
+        .send(PanelMessage.PressedLaunch({ ref: null }))
       s.expectNone()
       assert.strictEqual(s.model.confirmStop, null)
     }))
