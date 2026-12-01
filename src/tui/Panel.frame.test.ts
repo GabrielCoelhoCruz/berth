@@ -2,6 +2,7 @@ import { OpenTuiTest } from "@effect/ui-opentui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { makeFakeProvider } from "#core/FakeProvider"
+import { TerminalOpener } from "#core/Opener"
 import { Providers, Sandboxes } from "#core/Sandboxes"
 import { SshConfig } from "#core/SshConfig"
 import type { Machine } from "#domain/Machine"
@@ -32,7 +33,10 @@ const layers = (opened: Array<string>) =>
       ))
     )
     const runner = Layer.succeed(SshRunner)({ run: (_ref, target) => Effect.sync(() => (opened.push(target.alias), 0)) })
-    return commandLayers.pipe(Layer.provide(Layer.mergeAll(sandboxes, runner)))
+    const opener = Layer.succeed(TerminalOpener)({
+      open: (_ref, target) => Effect.sync(() => void opened.push(`ghostty ${target.alias}`))
+    })
+    return commandLayers.pipe(Layer.provide(Layer.mergeAll(sandboxes, runner, opener)))
   })
 
 const waitForFrame = (app: { readonly captureFrame: () => string }, text: string) =>
@@ -61,5 +65,11 @@ describe("Panel in a real terminal frame", () => {
       yield* app.pressEnter
       yield* waitForFrame(app, "ssh to old-experiment ended (exit 0)")
       assert.deepStrictEqual(opened, ["berth-fake-fk_b"])
+
+      yield* app.pressKey("k")
+      yield* app.pressKey("g")
+      yield* waitForFrame(app, "opened api-refactor in Ghostty")
+      assert.deepStrictEqual(opened, ["berth-fake-fk_b", "ghostty berth-fake-fk_a"])
+      assert.include(app.captureFrame(), "g ghostty")
     }).pipe(Effect.scoped))
 })

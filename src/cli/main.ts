@@ -5,7 +5,8 @@ import { Argument, Command, Flag } from "effect/cli"
 import { describeFailure, MachineNotFound } from "#domain/errors"
 import type { Machine } from "#domain/Machine"
 import { Sandboxes } from "#core/Sandboxes"
-import { SandboxesLive } from "../app/live.ts"
+import { TerminalOpener } from "#core/Opener"
+import { SandboxesLive, TerminalOpenerLive } from "../app/live.ts"
 import { SshRunner, SshRunnerPlain } from "../tui/layers.ts"
 import { runPanel } from "../tui/run.ts"
 
@@ -35,8 +36,14 @@ const list = Command.make(
 
 const open = Command.make(
   "open",
-  { machine: Argument.String("machine").pipe(Argument.withDescription("Machine id or name")) },
-  Effect.fn(function*({ machine }) {
+  {
+    machine: Argument.String("machine").pipe(Argument.withDescription("Machine id or name")),
+    where: Flag.Literals("in", ["here", "ghostty"]).pipe(
+      Flag.withDescription("here: ssh in this terminal. ghostty: ssh in a new Ghostty window (macOS)"),
+      Flag.withDefault("here")
+    )
+  },
+  Effect.fn(function*({ machine, where }) {
     const sandboxes = yield* Sandboxes
     const runner = yield* SshRunner
     const snapshot = yield* sandboxes.listAll
@@ -48,6 +55,11 @@ const open = Command.make(
     }
     yield* Console.error(`opening ${found.name} (${found.ref.provider} ${found.ref.id})…`)
     const target = yield* sandboxes.prepareSsh(found.ref)
+    if (where === "ghostty") {
+      const opener = yield* TerminalOpener
+      yield* opener.open(found.ref, target)
+      return yield* Console.error(`opened ${found.name} in Ghostty`)
+    }
     const exitCode = yield* runner.run(found.ref, target)
     // Scripts see what ssh returned.
     if (exitCode !== 0) {
@@ -57,7 +69,7 @@ const open = Command.make(
       })
     }
   }, (effect) => effect.pipe(Effect.tapError((failure) => Console.error(describeFailure(failure)))))
-).pipe(Command.withDescription("Wake a machine if needed and ssh into it here"))
+).pipe(Command.withDescription("Wake a machine if needed and ssh into it, here or in a new Ghostty window"))
 
 const berth = Command.make("berth", {}, () => runPanel).pipe(
   Command.withDescription("One panel for your cloud sandboxes. Run with no command to open the panel."),
@@ -66,6 +78,6 @@ const berth = Command.make("berth", {}, () => runPanel).pipe(
 
 berth.pipe(
   Command.run({ version: "0.0.0" }),
-  Effect.provide(Layer.mergeAll(SandboxesLive, SshRunnerPlain).pipe(Layer.provideMerge(BunServices.layer))),
+  Effect.provide(Layer.mergeAll(SandboxesLive, SshRunnerPlain, TerminalOpenerLive).pipe(Layer.provideMerge(BunServices.layer))),
   BunRuntime.runMain
 )

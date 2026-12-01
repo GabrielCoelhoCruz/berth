@@ -2,9 +2,10 @@ import type * as OT from "@opentui/core"
 import { Context, Effect, Layer, Semaphore } from "effect"
 import { describeFailure, SshSetupFailed } from "#domain/errors"
 import type { MachineRef } from "#domain/Machine"
+import { TerminalOpener } from "#core/Opener"
 import { Sandboxes } from "#core/Sandboxes"
 import type { SshTarget } from "#core/SshConfig"
-import { ChangeMachineState, ListMachines, OpenMachine, PanelMessage, RefreshMachines } from "#panel/Panel"
+import { ChangeMachineState, LaunchMachine, ListMachines, OpenMachine, PanelMessage, RefreshMachines } from "#panel/Panel"
 
 // Runs an interactive `ssh` and returns its exit code.
 export class SshRunner extends Context.Service<SshRunner, {
@@ -143,6 +144,21 @@ const OpenMachineLive = OpenMachine.toLayer(
   })
 )
 
+const LaunchMachineLive = LaunchMachine.toLayer(
+  Effect.gen(function*() {
+    const sandboxes = yield* Sandboxes
+    const opener = yield* TerminalOpener
+    return ({ provider, id }) =>
+      sandboxes.prepareSsh({ provider, id }).pipe(
+        Effect.flatMap((target) => opener.open({ provider, id }, target)),
+        Effect.match({
+          onSuccess: () => PanelMessage.SucceededLaunchMachine({ ref: { provider, id } }),
+          onFailure: (failure) => PanelMessage.FailedLaunchMachine({ ref: { provider, id }, message: describeFailure(failure) })
+        })
+      )
+  })
+)
+
 const ListMachinesLive = ListMachines.toLayer(
   Effect.gen(function*() {
     const sandboxes = yield* Sandboxes
@@ -152,10 +168,11 @@ const ListMachinesLive = ListMachines.toLayer(
 
 const RefreshMachinesLive = RefreshMachines.toLayer(() => Effect.void)
 
-// Every Command and query the panel issues. Needs Sandboxes and SshRunner.
+// Every Command and query the panel issues. Needs Sandboxes, SshRunner and TerminalOpener.
 export const commandLayers = Layer.mergeAll(
   ChangeMachineStateLive,
   OpenMachineLive,
+  LaunchMachineLive,
   ListMachinesLive,
   RefreshMachinesLive
 )

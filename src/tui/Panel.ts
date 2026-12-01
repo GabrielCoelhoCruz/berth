@@ -37,6 +37,7 @@ const SHORTCUTS = [
   { key: "j", message: PanelMessage.MovedSelection({ delta: 1 }) },
   { key: "return", message: PanelMessage.PressedOpen() },
   { key: "o", message: PanelMessage.PressedOpen() },
+  { key: "g", message: PanelMessage.PressedLaunch() },
   { key: "w", message: PanelMessage.PressedResume() },
   { key: "s", message: PanelMessage.PressedStop() },
   { key: "y", message: PanelMessage.PressedConfirm() },
@@ -113,7 +114,7 @@ export const PanelNoDeps = OpenTui.component({
         ? null
         : h.text.style({ fg: model.notice.kind === "error" ? "#f87171" : "#d4d4d4" }).children(model.notice.text),
       h.text.style({ fg: MUTED }).children(
-        h.b("↑↓"), " move  ", h.b("enter"), " ssh here  ", h.b("w"), " wake  ", h.b("s"), " stop  ",
+        h.b("↑↓"), " move  ", h.b("enter"), " ssh here  ", h.b("g"), " ghostty  ", h.b("w"), " wake  ", h.b("s"), " stop  ",
         h.b("esc"), " cancel  ", h.b("r"), " refresh  ", h.b("q"), " quit"
       )
     )

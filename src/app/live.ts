@@ -4,6 +4,7 @@ import { Config, Effect, Layer, Option } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { makeBoatProvider } from "#core/BoatProvider"
 import { demoMachines, makeFakeProvider } from "#core/FakeProvider"
+import { makeGhosttyOpener, TerminalOpener } from "#core/Opener"
 import type { ProviderShape } from "#core/Provider"
 import { Providers, Sandboxes } from "#core/Sandboxes"
 import { SshConfig } from "#core/SshConfig"
@@ -33,3 +34,6 @@ const SshConfigLive = Layer.unwrap(
 export const SandboxesLive = Sandboxes.layer({ pollEvery: "2 seconds", waitAtMost: "4 minutes" }).pipe(
   Layer.provide(Layer.mergeAll(ProvidersLive, SshConfigLive))
 )
+
+// The only opener today: a new Ghostty window on macOS.
+export const TerminalOpenerLive = Layer.sync(TerminalOpener)(() => makeGhosttyOpener({}))

@@ -41,6 +41,13 @@ export class SshSetupFailed extends Schema.TaggedError<SshSetupFailed>()("SshSet
   detail: Schema.String
 }) {}
 
+// A terminal app (Ghostty) could not open a window for the session.
+export class OpenFailed extends Schema.TaggedError<OpenFailed>()("OpenFailed", {
+  ref: MachineRef,
+  app: Schema.String,
+  detail: Schema.String
+}) {}
+
 export type ProviderFailure = ProviderNotConfigured | ProviderAuthFailed | ProviderUnavailable | RateLimited
 
 export const ProviderFailure = Schema.Union([
@@ -56,6 +63,7 @@ export type ActionFailure =
   | ActionNotAllowed
   | WaitTimedOut
   | SshSetupFailed
+  | OpenFailed
 
 export const ActionFailure = Schema.Union([
   ProviderNotConfigured,
@@ -65,7 +73,8 @@ export const ActionFailure = Schema.Union([
   MachineNotFound,
   ActionNotAllowed,
   WaitTimedOut,
-  SshSetupFailed
+  SshSetupFailed,
+  OpenFailed
 ])
 
 // One line a person can read, for the panel and the CLI.
@@ -89,5 +98,7 @@ export const describeFailure = (failure: ActionFailure): string => {
       return `${failure.ref.id}: still ${failure.lastStatus} after waiting for ${failure.action}`
     case "SshSetupFailed":
       return `${failure.ref.id}: ssh setup failed (${failure.detail})`
+    case "OpenFailed":
+      return `${failure.ref.id}: cannot open ${failure.app} (${failure.detail})`
   }
 }

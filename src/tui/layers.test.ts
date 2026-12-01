@@ -1,9 +1,10 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
-import { ActionNotAllowed, SshSetupFailed } from "#domain/errors"
+import { ActionNotAllowed, OpenFailed, SshSetupFailed } from "#domain/errors"
 import type { Machine } from "#domain/Machine"
+import { TerminalOpener } from "#core/Opener"
 import { Sandboxes } from "#core/Sandboxes"
-import { ChangeMachineState, ListMachines, OpenMachine, PanelMessage } from "#panel/Panel"
+import { ChangeMachineState, LaunchMachine, ListMachines, OpenMachine, PanelMessage } from "#panel/Panel"
 import { commandLayers, SshRunner } from "./layers.ts"
 
 const on: Machine = {
@@ -31,8 +32,22 @@ const recordingRunner = (exitCode: number) => {
   return { runs, layer }
 }
 
-const build = (sandboxes: Layer.Layer<Sandboxes>, runner: Layer.Layer<SshRunner>) =>
-  commandLayers.pipe(Layer.provide(Layer.mergeAll(sandboxes, runner)))
+const recordingOpener = (fail?: string) => {
+  const opens: Array<string> = []
+  const layer = Layer.succeed(TerminalOpener)({
+    open: (ref, target) =>
+      fail === undefined
+        ? Effect.sync(() => void opens.push(`${target.configFile} ${target.alias}`))
+        : Effect.fail(new OpenFailed({ ref, app: "Ghostty", detail: fail }))
+  })
+  return { opens, layer }
+}
+
+const build = (
+  sandboxes: Layer.Layer<Sandboxes>,
+  runner: Layer.Layer<SshRunner>,
+  opener: Layer.Layer<TerminalOpener> = recordingOpener().layer
+) => commandLayers.pipe(Layer.provide(Layer.mergeAll(sandboxes, runner, opener)))
 
 describe("ChangeMachineState layer", () => {
   it.effect("reports success as SucceededChangeMachineState", () =>
@@ -87,4 +102,40 @@ describe("ListMachines layer", () => {
       const snapshot = yield* ListMachines.use((fetch) => fetch({}))
       assert.deepStrictEqual(snapshot.machines.map((m) => m.ref.id), ["bx_on"])
     }).pipe(Effect.provide(build(fakeSandboxes(), recordingRunner(0).layer))))
+})
+
+describe("LaunchMachine layer", () => {
+  it.effect("prepares ssh and opens it in a new window", () => {
+    const opener = recordingOpener()
+    return Effect.gen(function*() {
+      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on" }).effect
+      assert.deepStrictEqual(message, PanelMessage.SucceededLaunchMachine({ ref: { provider: "boat", id: "bx_on" } }))
+      assert.deepStrictEqual(opener.opens, ["/tmp/berth-boat-bx_on.conf berth-boat-bx_on"])
+    }).pipe(Effect.provide(build(fakeSandboxes(), recordingRunner(0).layer, opener.layer)))
+  })
+
+  it.effect("opens no window when the setup fails", () => {
+    const opener = recordingOpener()
+    return Effect.gen(function*() {
+      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on" }).effect
+      assert.deepStrictEqual(message, PanelMessage.FailedLaunchMachine({
+        ref: { provider: "boat", id: "bx_on" },
+        message: "bx_on: ssh setup failed (machine_not_running)"
+      }))
+      assert.deepStrictEqual(opener.opens, [])
+    }).pipe(Effect.provide(build(
+      fakeSandboxes({ prepareSsh: (ref) => Effect.fail(new SshSetupFailed({ ref, detail: "machine_not_running" })) }),
+      recordingRunner(0).layer,
+      opener.layer
+    )))
+  })
+
+  it.effect("turns an opener failure into a readable line", () =>
+    Effect.gen(function*() {
+      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on" }).effect
+      assert.deepStrictEqual(message, PanelMessage.FailedLaunchMachine({
+        ref: { provider: "boat", id: "bx_on" },
+        message: "bx_on: cannot open Ghostty (not installed)"
+      }))
+    }).pipe(Effect.provide(build(fakeSandboxes(), recordingRunner(0).layer, recordingOpener("not installed").layer))))
 })

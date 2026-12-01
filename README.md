@@ -16,6 +16,7 @@ BERTH_FAKE=1 bun run berth        # the panel, with demo machines
 BOAT_API_KEY=... bun run berth    # the panel, with your boat sandboxes
 bun run berth list                # one line per machine (--json for JSON)
 bun run berth open <id-or-name>   # wake it if needed and ssh into it
+bun run berth open <id-or-name> --in ghostty   # the same, in a new Ghostty window (macOS)
 ```
 
 To keep the key in 1Password:
@@ -31,9 +32,10 @@ op run --env-file=.env.op -- bun run berth
 |---|---|
 | ↑ ↓ / j k | Move |
 | Enter / o | Open `ssh` here (wakes the machine first) |
+| g | Open `ssh` in a new Ghostty window (macOS). The panel stays, so you can open many. |
 | w | Wake (resume) |
 | s, then y | Stop. boat keeps the disk unless the sandbox was created with snapshots off. |
-| Esc | Close the question, or stop waiting for the action in flight. The provider may still finish an action it accepted. |
+| Esc | Close the question, or cancel the action in flight (no window opens after it). The provider may still finish an action it accepted. |
 | r | Refresh |
 | q | Quit |
 

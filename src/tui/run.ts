@@ -2,6 +2,7 @@ import { Renderer } from "@effect/ui"
 import { OpenTuiHost } from "@effect/ui-opentui"
 import * as OT from "@opentui/core"
 import { Deferred, Effect, Exit, Layer } from "effect"
+import { TerminalOpener } from "#core/Opener"
 import { Sandboxes } from "#core/Sandboxes"
 import { commandLayers, SshRunnerOpenTui } from "./layers.ts"
 import { PanelNoDeps } from "./Panel.ts"
@@ -9,6 +10,7 @@ import { PanelNoDeps } from "./Panel.ts"
 // Owns the renderer, so `ssh` can take the terminal and give it back (spike R2).
 export const runPanel = Effect.gen(function*() {
   const sandboxes = yield* Sandboxes
+  const opener = yield* TerminalOpener
   const done = yield* Deferred.make<void>()
   const renderer = yield* Effect.acquireRelease(
     Effect.promise(() =>
@@ -27,6 +29,7 @@ export const runPanel = Effect.gen(function*() {
     OpenTuiHost.layerFromRenderer(renderer),
     commandLayers.pipe(Layer.provide(Layer.mergeAll(
       Layer.succeed(Sandboxes)(sandboxes),
+      Layer.succeed(TerminalOpener)(opener),
       SshRunnerOpenTui(renderer)
     )))
   )

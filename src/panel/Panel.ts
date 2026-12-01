@@ -19,7 +19,8 @@ export class ListMachines extends Query.Service<ListMachines>()("berth/ListMachi
   tags: [MachinesTag]
 }) {}
 
-export const PendingKind = Schema.Literals(["resume", "stop", "open"])
+// "open" is ssh in this terminal; "launch" is ssh in a new Ghostty window.
+export const PendingKind = Schema.Literals(["resume", "stop", "open", "launch"])
 export type PendingKind = typeof PendingKind.Type
 
 export const PanelModel = Schema.Struct({
@@ -42,12 +43,15 @@ export const PanelMessage = UiSchema.TaggedEnum({
   PressedConfirm: {},
   PressedEscape: {},
   PressedOpen: {},
+  PressedLaunch: {},
   PressedRefresh: {},
   PressedQuit: {},
   SucceededChangeMachineState: { ref: MachineRef, action: MachineAction },
   FailedChangeMachineState: { ref: MachineRef, action: MachineAction, message: Schema.String },
   SucceededOpenMachine: { ref: MachineRef, exitCode: Schema.Number },
-  FailedOpenMachine: { ref: MachineRef, message: Schema.String }
+  FailedOpenMachine: { ref: MachineRef, message: Schema.String },
+  SucceededLaunchMachine: { ref: MachineRef },
+  FailedLaunchMachine: { ref: MachineRef, message: Schema.String }
 })
 export type PanelMessage = typeof PanelMessage.Type
 
@@ -62,6 +66,14 @@ export class ChangeMachineState extends Command.Service<ChangeMachineState>()("b
 }) {}
 
 export class OpenMachine extends Command.Service<OpenMachine>()("berth/OpenMachine", {
+  args: MachineArgs,
+  success: PanelMessage,
+  group: ["provider", "id"],
+  mode: "switch",
+  invalidates: () => [MachinesTag]
+}) {}
+
+export class LaunchMachine extends Command.Service<LaunchMachine>()("berth/LaunchMachine", {
   args: MachineArgs,
   success: PanelMessage,
   group: ["provider", "id"],
@@ -171,12 +183,17 @@ export const panelUpdate = {
       notice: info(
         busy.action === "open"
           ? `cancelled ssh to ${machine.name}`
+          : busy.action === "launch"
+          ? `cancelled the Ghostty window for ${machine.name}`
           : `stopped waiting for ${busy.action} of ${machine.name}; ${machine.ref.provider} may still finish it`
       )
     })
-    return (busy.action === "open"
-      ? step.run(Command.interrupt(OpenMachine, machine.ref))
-      : step.run(Command.interrupt(ChangeMachineState, machine.ref))).run(RefreshMachines.make())
+    const interrupt = busy.action === "open"
+      ? Command.interrupt(OpenMachine, machine.ref)
+      : busy.action === "launch"
+      ? Command.interrupt(LaunchMachine, machine.ref)
+      : Command.interrupt(ChangeMachineState, machine.ref)
+    return step.run(interrupt).run(RefreshMachines.make())
   }),
 
   PressedOpen: PanelDef.update("PressedOpen", ($) => {
@@ -190,6 +207,16 @@ export const panelUpdate = {
     }
     return $.evolve({ pending: (p) => [...p, { ref: machine.ref, action: "open" as const }], confirmStop: null, notice: null })
       .run(OpenMachine.make(machine.ref))
+  }),
+
+  // A new window does not need this terminal, so it can run beside an ssh here.
+  PressedLaunch: PanelDef.update("PressedLaunch", ($) => {
+    const machine = selectedMachine($.model, machinesOf($.queries))
+    if (machine === undefined) return $.model
+    const busy = pendingOn($.model, machine.ref)
+    if (busy !== undefined) return $.evolve({ notice: info(`${machine.name} is busy: ${busy.action}`) })
+    return $.evolve({ pending: (p) => [...p, { ref: machine.ref, action: "launch" as const }], confirmStop: null, notice: null })
+      .run(LaunchMachine.make(machine.ref))
   }),
 
   PressedRefresh: PanelDef.update("PressedRefresh", ($) => $.run(RefreshMachines.make())),
@@ -210,6 +237,15 @@ export const panelUpdate = {
     })),
 
   FailedOpenMachine: PanelDef.update("FailedOpenMachine", ($, { ref, message }) =>
-    $.evolve({ pending: withoutPending(ref, "open"), notice: error(message) }))
+    $.evolve({ pending: withoutPending(ref, "open"), notice: error(message) })),
+
+  SucceededLaunchMachine: PanelDef.update("SucceededLaunchMachine", ($, { ref }) =>
+    $.evolve({
+      pending: withoutPending(ref, "launch"),
+      notice: info(`opened ${nameOf(machinesOf($.queries), ref)} in Ghostty`)
+    })),
+
+  FailedLaunchMachine: PanelDef.update("FailedLaunchMachine", ($, { ref, message }) =>
+    $.evolve({ pending: withoutPending(ref, "launch"), notice: error(message) }))
 }
 

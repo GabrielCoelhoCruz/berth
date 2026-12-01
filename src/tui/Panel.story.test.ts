@@ -5,7 +5,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import type { Machine } from "#domain/Machine"
 import type { Snapshot } from "#core/Sandboxes"
-import { ChangeMachineState, OpenMachine, PanelMessage, type PanelModel, RefreshMachines } from "#panel/Panel"
+import { ChangeMachineState, LaunchMachine, OpenMachine, PanelMessage, type PanelModel, RefreshMachines } from "#panel/Panel"
 import { PanelNoDeps } from "./Panel.ts"
 
 const machine = (id: string, status: Machine["status"]): Machine => ({
@@ -186,12 +186,73 @@ describe("Panel open", () => {
     }))
 })
 
+describe("Panel open in Ghostty", () => {
+  const on = { provider: "boat" as const, id: "bx_on" }
+  const off = { provider: "boat" as const, id: "bx_off" }
+
+  it.effect("g runs LaunchMachine and says where the session went", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedLaunch())
+      s.expectExact(LaunchMachine)
+      assert.deepStrictEqual(s.pending[0]?.command.args, on)
+      assert.deepStrictEqual(s.model.pending, [{ ref: on, action: "launch" }])
+      s.resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: on }))
+      assert.deepStrictEqual(s.model.pending, [])
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "opened name-bx_on in Ghostty" })
+    }))
+
+  it.effect("a Ghostty window does not need the terminal, so it runs beside an ssh here", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedOpen())
+      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedLaunch())
+      assert.deepStrictEqual(s.model.pending, [{ ref: on, action: "open" }, { ref: off, action: "launch" }])
+      assert.strictEqual(s.pending.length, 2)
+      s.resolve(OpenMachine, PanelMessage.SucceededOpenMachine({ ref: on, exitCode: 0 }))
+      s.resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: off }))
+    }))
+
+  it.effect("stop and a second g on a machine that is opening are refused", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedLaunch())
+      s.send(PanelMessage.PressedStop())
+      assert.strictEqual(s.model.confirmStop, null)
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "name-bx_on is busy: launch" })
+      s.send(PanelMessage.PressedLaunch())
+      assert.strictEqual(s.pending.length, 1)
+      s.resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: on }))
+    }))
+
+  it.effect("Escape while the machine wakes cancels the window and refreshes", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedLaunch())
+      s.send(PanelMessage.PressedEscape())
+      assert.deepStrictEqual(s.interrupted.map((c) => c.args), [off])
+      assert.deepStrictEqual(s.model.pending, [])
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "cancelled the Ghostty window for name-bx_off" })
+      s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
+    }))
+
+  it.effect("a failed launch shows the reason", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedLaunch())
+      s.resolve(LaunchMachine, PanelMessage.FailedLaunchMachine({ ref: on, message: "bx_on: cannot open Ghostty (not installed)" }))
+      assert.deepStrictEqual(s.model.pending, [])
+      assert.deepStrictEqual(s.model.notice, { kind: "error", text: "bx_on: cannot open Ghostty (not installed)" })
+    }))
+})
+
 describe("Panel keys with no machine", () => {
   it.effect("actions do nothing while the list is empty", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(PanelNoDeps, {})
       s.given(start, { machines: { machines: [], failures: [] } })
       s.send(PanelMessage.PressedResume()).send(PanelMessage.PressedOpen()).send(PanelMessage.PressedStop())
+        .send(PanelMessage.PressedLaunch())
       s.expectNone()
       assert.strictEqual(s.model.confirmStop, null)
     }))
