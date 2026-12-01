@@ -35,7 +35,7 @@ op run --env-file=.env.op -- bun run berth
 | g | Open `ssh` in a new Ghostty window (macOS). The panel stays, so you can open many. |
 | w | Wake (resume) |
 | s, then y | Stop. boat keeps the disk unless the sandbox was created with snapshots off. |
-| Esc | Close the question, or cancel the action in flight (no window opens after it). The provider may still finish an action it accepted. |
+| Esc | Close the question, or cancel the action in flight. A cancel during the wake opens no window; a Ghostty window that macOS already accepted may still appear. The provider may still finish an action it accepted. |
 | r | Refresh |
 | q | Quit |
 

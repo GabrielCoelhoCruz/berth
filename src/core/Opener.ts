@@ -6,6 +6,8 @@ import type { SshTarget } from "./SshConfig.ts"
 // Opens an ssh session in a new window of a terminal app. The panel keeps the
 // current terminal, so many sessions can run at once.
 export class TerminalOpener extends Context.Service<TerminalOpener, {
+  // Fails when a launch cannot work. Run it before a machine wakes.
+  readonly check: (ref: MachineRef) => Effect.Effect<void, OpenFailed>
   readonly open: (ref: MachineRef, target: SshTarget) => Effect.Effect<void, OpenFailed>
 }>()("berth/TerminalOpener") {}
 
@@ -20,31 +22,56 @@ export const makeGhosttyOpener = (options: {
   const platform = options.platform ?? process.platform
   const findSsh = options.findSsh ?? (() => Bun.which("ssh"))
 
+  const failure = (ref: MachineRef, detail: string) => new OpenFailed({ ref, app: "Ghostty", detail })
+
+  // The new window does not get this PATH, so pass the full path of the ssh berth would use.
+  const resolveSsh = (ref: MachineRef) =>
+    Effect.suspend(() => {
+      if (platform !== "darwin") return Effect.fail(failure(ref, "the Ghostty opener needs macOS"))
+      const ssh = findSsh()
+      return ssh === null ? Effect.fail(failure(ref, "no ssh in PATH")) : Effect.succeed(ssh)
+    })
+
   const open = (ref: MachineRef, target: SshTarget) =>
     Effect.gen(function*() {
-      const fail = (detail: string) => Effect.fail(new OpenFailed({ ref, app: "Ghostty", detail }))
-      if (platform !== "darwin") return yield* fail("the Ghostty opener needs macOS")
-      // The new window does not get this PATH, so pass the full path of the ssh berth would use.
-      const ssh = findSsh()
-      if (ssh === null) return yield* fail("no ssh in PATH")
-      const argv = [launcher, "-na", "Ghostty", "--args", "-e", ssh, "-F", target.configFile, target.alias]
-      const result = yield* Effect.acquireUseRelease(
+      const ssh = yield* resolveSsh(ref)
+      const argv = [
+        launcher,
+        "-na",
+        "Ghostty",
+        "--args",
+        // A user config with initial-window = false would open no window.
+        "--initial-window=true",
+        "-e",
+        ssh,
+        "-F",
+        target.configFile,
+        target.alias
+      ]
+      // Killing `open` cannot take back a request macOS already accepted, so
+      // `open` always runs to the end. A cancel only stops what comes before it.
+      const result = yield* Effect.uninterruptible(Effect.acquireUseRelease(
         Effect.try({
           try: () => Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "pipe" }),
-          catch: (cause) => new OpenFailed({ ref, app: "Ghostty", detail: `cannot start ${launcher}: ${String(cause)}` })
+          catch: (cause) => failure(ref, `cannot start ${launcher}: ${String(cause)}`)
         }),
         (proc) =>
-          Effect.promise(async () => {
-            const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
-            return { code, stderr: stderr.trim() }
+          Effect.tryPromise({
+            try: async () => {
+              const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
+              return { code, stderr: stderr.trim() }
+            },
+            catch: (cause) => failure(ref, `cannot read the result of ${launcher}: ${String(cause)}`)
           }),
         (proc) =>
           Effect.sync(() => {
             if (proc.exitCode === null) proc.kill()
           })
-      )
-      if (result.code !== 0) return yield* fail(result.stderr === "" ? `open exited with ${result.code}` : result.stderr)
+      ))
+      if (result.code !== 0) {
+        return yield* Effect.fail(failure(ref, result.stderr === "" ? `open exited with ${result.code}` : result.stderr))
+      }
     })
 
-  return { open }
+  return { check: (ref) => Effect.asVoid(resolveSsh(ref)), open }
 }

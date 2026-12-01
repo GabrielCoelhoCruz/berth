@@ -148,8 +148,10 @@ const LaunchMachineLive = LaunchMachine.toLayer(
   Effect.gen(function*() {
     const sandboxes = yield* Sandboxes
     const opener = yield* TerminalOpener
+    // Check first: a launch that cannot work must not wake the machine.
     return ({ provider, id }) =>
-      sandboxes.prepareSsh({ provider, id }).pipe(
+      opener.check({ provider, id }).pipe(
+        Effect.andThen(sandboxes.prepareSsh({ provider, id })),
         Effect.flatMap((target) => opener.open({ provider, id }, target)),
         Effect.match({
           onSuccess: () => PanelMessage.SucceededLaunchMachine({ ref: { provider, id } }),

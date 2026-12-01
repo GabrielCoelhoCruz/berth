@@ -1,3 +1,4 @@
+import { isAbsolute, relative } from "node:path"
 import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Layer } from "effect"
@@ -150,5 +151,20 @@ describe("SshConfig", () => {
       assert.isFalse(yield* fs.exists(oldPin))
       const pins = (yield* fs.readDirectory(`${dir}/berth`)).filter((f) => f.endsWith(".known_hosts"))
       assert.strictEqual(pins.length, 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
+  it.effect("relative BERTH_SSH_DIR and BERTH_SSH_KEY become absolute, so ssh from any directory finds them", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      yield* fs.writeFileString(`${dir}/id_test.pub`, "ssh-ed25519 PUBKEY me@mac\n")
+      const rel = relative(process.cwd(), dir)
+      const target = yield* SshConfig.use((ssh) => ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, access)).pipe(
+        Effect.provide(SshConfig.layer({ dir: `${rel}/berth`, identityFile: `${rel}/id_test` }))
+      )
+      assert.isTrue(isAbsolute(target.configFile))
+      const config = yield* fs.readFileString(target.configFile)
+      assert.include(config, `IdentityFile "${dir}/id_test"`)
+      assert.include(config, `UserKnownHostsFile "${dir}/berth/`)
     }).pipe(Effect.scoped, Effect.provide(platform)))
 })

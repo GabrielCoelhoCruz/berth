@@ -32,6 +32,8 @@ describe("Ghostty opener", () => {
         "-na",
         "Ghostty",
         "--args",
+        // A user config with initial-window = false would open no window.
+        "--initial-window=true",
         "-e",
         "/usr/bin/ssh",
         "-F",
@@ -64,6 +66,17 @@ describe("Ghostty opener", () => {
       assert.strictEqual(error._tag, "OpenFailed")
       assert.include(error.detail, "ssh")
       assert.throws(() => launcher.argv())
+    }))
+
+  it.live("check finds the problems that make a launch fail, before any machine wakes", () =>
+    Effect.gen(function*() {
+      const launcher = fakeLauncher(0)
+      const linux = makeGhosttyOpener({ launcher: launcher.file, platform: "linux", findSsh: () => "/usr/bin/ssh" })
+      assert.include((yield* Effect.flip(linux.check(ref))).detail, "macOS")
+      const noSsh = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", findSsh: () => null })
+      assert.include((yield* Effect.flip(noSsh.check(ref))).detail, "ssh")
+      const ok = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", findSsh: () => "/usr/bin/ssh" })
+      yield* ok.check(ref)
     }))
 
   it.live("outside macOS it is OpenFailed, and no window opens", () =>

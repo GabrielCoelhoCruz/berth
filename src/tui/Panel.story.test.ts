@@ -232,8 +232,35 @@ describe("Panel open in Ghostty", () => {
       s.send(PanelMessage.PressedEscape())
       assert.deepStrictEqual(s.interrupted.map((c) => c.args), [off])
       assert.deepStrictEqual(s.model.pending, [])
-      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "cancelled the Ghostty window for name-bx_off" })
+      assert.deepStrictEqual(s.model.notice, {
+        kind: "info",
+        text: "cancelled the Ghostty window for name-bx_off; if it was already opening, it may still appear"
+      })
       s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
+    }))
+
+  it.effect("Escape cancels a launch whose row left the list", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedLaunch())
+      s.loaded("machines", { machines: [machine("bx_off", "stopped")], failures: [{ provider: "boat", message: "boat: HTTP 503" }] })
+      s.send(PanelMessage.PressedEscape())
+      assert.deepStrictEqual(s.interrupted.map((c) => c.args), [on])
+      assert.deepStrictEqual(s.model.pending, [])
+      s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
+    }))
+
+  it.effect("a Ghostty error stays on screen when an ssh here ends after it", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.PressedLaunch())
+      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedOpen())
+      s.resolve(LaunchMachine, PanelMessage.FailedLaunchMachine({ ref: on, message: "bx_on: cannot open Ghostty (boom)" }))
+      s.resolve(OpenMachine, PanelMessage.SucceededOpenMachine({ ref: off, exitCode: 0 }))
+      assert.deepStrictEqual(s.model.notice, { kind: "error", text: "bx_on: cannot open Ghostty (boom)" })
+      // The next key the user presses clears it.
+      s.send(PanelMessage.PressedEscape())
+      assert.strictEqual(s.model.notice, null)
     }))
 
   it.effect("a failed launch shows the reason", () =>

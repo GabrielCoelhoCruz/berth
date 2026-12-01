@@ -44,12 +44,15 @@ export class SshConfig extends Context.Service<SshConfig, {
   readonly publicKey: Effect.Effect<string, SshSetupFailed>
   readonly write: (ref: MachineRef, access: SshAccess) => Effect.Effect<SshTarget, SshSetupFailed>
 }>()("berth/SshConfig") {
-  static readonly layer = (options: { readonly dir: string; readonly identityFile: string }) =>
+  static readonly layer = (paths: { readonly dir: string; readonly identityFile: string }) =>
     Layer.effect(
       SshConfig,
       Effect.gen(function*() {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
+        // ssh may run in another directory (a new Ghostty window starts in home),
+        // so every path in the config is absolute.
+        const options = { dir: path.resolve(paths.dir), identityFile: path.resolve(paths.identityFile) }
 
         const publicKey = fs.readFileString(`${options.identityFile}.pub`).pipe(
           Effect.map((text) => text.trim()),

@@ -53,10 +53,12 @@ const open = Command.make(
       for (const failure of snapshot.failures) yield* Console.error(`! ${failure.message}`)
       return yield* Effect.fail(new MachineNotFound({ ref: { provider: "boat", id: machine } }))
     }
+    const opener = yield* TerminalOpener
+    // A launch that cannot work must not wake the machine.
+    if (where === "ghostty") yield* opener.check(found.ref)
     yield* Console.error(`opening ${found.name} (${found.ref.provider} ${found.ref.id})…`)
     const target = yield* sandboxes.prepareSsh(found.ref)
     if (where === "ghostty") {
-      const opener = yield* TerminalOpener
       yield* opener.open(found.ref, target)
       return yield* Console.error(`opened ${found.name} in Ghostty`)
     }

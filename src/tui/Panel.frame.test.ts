@@ -34,6 +34,7 @@ const layers = (opened: Array<string>) =>
     )
     const runner = Layer.succeed(SshRunner)({ run: (_ref, target) => Effect.sync(() => (opened.push(target.alias), 0)) })
     const opener = Layer.succeed(TerminalOpener)({
+      check: () => Effect.void,
       open: (_ref, target) => Effect.sync(() => void opened.push(`ghostty ${target.alias}`))
     })
     return commandLayers.pipe(Layer.provide(Layer.mergeAll(sandboxes, runner, opener)))

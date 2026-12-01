@@ -32,9 +32,11 @@ const recordingRunner = (exitCode: number) => {
   return { runs, layer }
 }
 
-const recordingOpener = (fail?: string) => {
+const recordingOpener = (fail?: string, checkFail?: string) => {
   const opens: Array<string> = []
   const layer = Layer.succeed(TerminalOpener)({
+    check: (ref) =>
+      checkFail === undefined ? Effect.void : Effect.fail(new OpenFailed({ ref, app: "Ghostty", detail: checkFail })),
     open: (ref, target) =>
       fail === undefined
         ? Effect.sync(() => void opens.push(`${target.configFile} ${target.alias}`))
@@ -138,4 +140,24 @@ describe("LaunchMachine layer", () => {
         message: "bx_on: cannot open Ghostty (not installed)"
       }))
     }).pipe(Effect.provide(build(fakeSandboxes(), recordingRunner(0).layer, recordingOpener("not installed").layer))))
+
+describe("LaunchMachine layer, before the wake", () => {
+  it.effect("a launch that cannot work does not wake the machine", () => {
+    const prepared: Array<string> = []
+    return Effect.gen(function*() {
+      const message = yield* LaunchMachine.make({ provider: "boat", id: "bx_on" }).effect
+      assert.deepStrictEqual(message, PanelMessage.FailedLaunchMachine({
+        ref: { provider: "boat", id: "bx_on" },
+        message: "bx_on: cannot open Ghostty (the Ghostty opener needs macOS)"
+      }))
+      assert.deepStrictEqual(prepared, [])
+    }).pipe(Effect.provide(build(
+      fakeSandboxes({
+        prepareSsh: (ref) => Effect.sync(() => (prepared.push(ref.id), { alias: "a", configFile: "/tmp/a.conf" }))
+      }),
+      recordingRunner(0).layer,
+      recordingOpener(undefined, "the Ghostty opener needs macOS").layer
+    )))
+  })
+})
 })

@@ -120,6 +120,10 @@ const withoutPending = (ref: MachineRef, action: PendingKind) => (pending: Panel
 const info = (text: string) => ({ kind: "info" as const, text })
 const error = (text: string) => ({ kind: "error" as const, text })
 
+// A result that arrives later must not hide an error the user has not seen.
+// The next key press clears the error.
+const infoUnlessError = (model: PanelModel, text: string) => model.notice?.kind === "error" ? model.notice : info(text)
+
 export const panelUpdate = {
   MovedSelection: PanelDef.update("MovedSelection", ($, { delta }) => {
     const machines = machinesOf($.queries)
@@ -164,12 +168,14 @@ export const panelUpdate = {
   PressedEscape: PanelDef.update("PressedEscape", ($) => {
     if ($.model.confirmStop !== null) return $.evolve({ confirmStop: null })
     const machines = machinesOf($.queries)
-    // An open whose row left the list (its provider failed) would block every
-    // other open, and no row can be selected to cancel it. Escape cancels it.
-    const orphan = $.model.pending.find((p) => p.action === "open" && !machines.some((m) => sameRef(m.ref, p.ref)))
+    // An open or launch whose row left the list (its provider failed) cannot be
+    // selected, and an open would block every other open. Escape cancels it.
+    const orphan = $.model.pending.find((p) =>
+      (p.action === "open" || p.action === "launch") && !machines.some((m) => sameRef(m.ref, p.ref))
+    )
     if (orphan !== undefined) {
-      return $.evolve({ pending: withoutPending(orphan.ref, "open"), notice: info(`cancelled ssh to ${orphan.ref.id}`) })
-        .run(Command.interrupt(OpenMachine, orphan.ref))
+      return $.evolve({ pending: withoutPending(orphan.ref, orphan.action), notice: info(`cancelled ${orphan.action} of ${orphan.ref.id}`) })
+        .run(Command.interrupt(orphan.action === "open" ? OpenMachine : LaunchMachine, orphan.ref))
         .run(RefreshMachines.make())
     }
     const machine = selectedMachine($.model, machines)
@@ -184,7 +190,7 @@ export const panelUpdate = {
         busy.action === "open"
           ? `cancelled ssh to ${machine.name}`
           : busy.action === "launch"
-          ? `cancelled the Ghostty window for ${machine.name}`
+          ? `cancelled the Ghostty window for ${machine.name}; if it was already opening, it may still appear`
           : `stopped waiting for ${busy.action} of ${machine.name}; ${machine.ref.provider} may still finish it`
       )
     })
@@ -224,7 +230,7 @@ export const panelUpdate = {
   SucceededChangeMachineState: PanelDef.update("SucceededChangeMachineState", ($, { ref, action }) =>
     $.evolve({
       pending: withoutPending(ref, action),
-      notice: info(`${nameOf(machinesOf($.queries), ref)} is ${action === "resume" ? "running" : "stopped"}`)
+      notice: infoUnlessError($.model, `${nameOf(machinesOf($.queries), ref)} is ${action === "resume" ? "running" : "stopped"}`)
     })),
 
   FailedChangeMachineState: PanelDef.update("FailedChangeMachineState", ($, { ref, action, message }) =>
@@ -233,7 +239,7 @@ export const panelUpdate = {
   SucceededOpenMachine: PanelDef.update("SucceededOpenMachine", ($, { ref, exitCode }) =>
     $.evolve({
       pending: withoutPending(ref, "open"),
-      notice: info(`ssh to ${nameOf(machinesOf($.queries), ref)} ended (exit ${exitCode})`)
+      notice: infoUnlessError($.model, `ssh to ${nameOf(machinesOf($.queries), ref)} ended (exit ${exitCode})`)
     })),
 
   FailedOpenMachine: PanelDef.update("FailedOpenMachine", ($, { ref, message }) =>
@@ -242,7 +248,7 @@ export const panelUpdate = {
   SucceededLaunchMachine: PanelDef.update("SucceededLaunchMachine", ($, { ref }) =>
     $.evolve({
       pending: withoutPending(ref, "launch"),
-      notice: info(`opened ${nameOf(machinesOf($.queries), ref)} in Ghostty`)
+      notice: infoUnlessError($.model, `opened ${nameOf(machinesOf($.queries), ref)} in Ghostty`)
     })),
 
   FailedLaunchMachine: PanelDef.update("FailedLaunchMachine", ($, { ref, message }) =>
