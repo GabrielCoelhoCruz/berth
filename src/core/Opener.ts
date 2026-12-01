@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
 import { Context, Effect } from "effect"
 import { OpenFailed } from "#domain/errors"
 import type { MachineRef } from "#domain/Machine"
@@ -16,11 +19,15 @@ export class TerminalOpener extends Context.Service<TerminalOpener, {
 export const makeGhosttyOpener = (options: {
   readonly launcher?: string
   readonly platform?: string
+  readonly hasApp?: () => boolean
   readonly findSsh?: () => string | null
 }): TerminalOpener["Service"] => {
   const launcher = options.launcher ?? "/usr/bin/open"
   const platform = options.platform ?? process.platform
   const findSsh = options.findSsh ?? (() => Bun.which("ssh"))
+  // The two places where a macOS app is normally installed.
+  const hasApp = options.hasApp ??
+    (() => ["/Applications", join(homedir(), "Applications")].some((dir) => existsSync(join(dir, "Ghostty.app"))))
 
   const failure = (ref: MachineRef, detail: string) => new OpenFailed({ ref, app: "Ghostty", detail })
 
@@ -28,6 +35,7 @@ export const makeGhosttyOpener = (options: {
   const resolveSsh = (ref: MachineRef) =>
     Effect.suspend(() => {
       if (platform !== "darwin") return Effect.fail(failure(ref, "the Ghostty opener needs macOS"))
+      if (!hasApp()) return Effect.fail(failure(ref, "Ghostty is not installed in /Applications or ~/Applications"))
       const ssh = findSsh()
       return ssh === null ? Effect.fail(failure(ref, "no ssh in PATH")) : Effect.succeed(ssh)
     })

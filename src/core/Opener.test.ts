@@ -25,7 +25,7 @@ describe("Ghostty opener", () => {
   it.live("asks macOS for a new Ghostty window that runs ssh with the berth config", () =>
     Effect.gen(function*() {
       const launcher = fakeLauncher(0)
-      const opener = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", findSsh: () => "/usr/bin/ssh" })
+      const opener = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", hasApp: () => true, findSsh: () => "/usr/bin/ssh" })
       yield* opener.open(ref, target)
       // Each value is one argument, so a path with a space stays whole.
       assert.deepStrictEqual(launcher.argv(), [
@@ -45,7 +45,7 @@ describe("Ghostty opener", () => {
   it.live("Ghostty not installed is OpenFailed with the reason from macOS", () =>
     Effect.gen(function*() {
       const launcher = fakeLauncher(1, "Unable to find application named 'Ghostty'")
-      const opener = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", findSsh: () => "/usr/bin/ssh" })
+      const opener = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", hasApp: () => true, findSsh: () => "/usr/bin/ssh" })
       const error = yield* Effect.flip(opener.open(ref, target))
       assert.strictEqual(error._tag, "OpenFailed")
       assert.include(error.detail, "Unable to find application named 'Ghostty'")
@@ -53,7 +53,7 @@ describe("Ghostty opener", () => {
 
   it.live("a launcher that cannot start is OpenFailed, not a crash", () =>
     Effect.gen(function*() {
-      const opener = makeGhosttyOpener({ launcher: "/nonexistent/berth/open", platform: "darwin", findSsh: () => "/usr/bin/ssh" })
+      const opener = makeGhosttyOpener({ launcher: "/nonexistent/berth/open", platform: "darwin", hasApp: () => true, findSsh: () => "/usr/bin/ssh" })
       const error = yield* Effect.flip(opener.open(ref, target))
       assert.strictEqual(error._tag, "OpenFailed")
     }))
@@ -61,7 +61,7 @@ describe("Ghostty opener", () => {
   it.live("no ssh in PATH is OpenFailed, and no window opens", () =>
     Effect.gen(function*() {
       const launcher = fakeLauncher(0)
-      const opener = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", findSsh: () => null })
+      const opener = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", hasApp: () => true, findSsh: () => null })
       const error = yield* Effect.flip(opener.open(ref, target))
       assert.strictEqual(error._tag, "OpenFailed")
       assert.include(error.detail, "ssh")
@@ -73,9 +73,11 @@ describe("Ghostty opener", () => {
       const launcher = fakeLauncher(0)
       const linux = makeGhosttyOpener({ launcher: launcher.file, platform: "linux", findSsh: () => "/usr/bin/ssh" })
       assert.include((yield* Effect.flip(linux.check(ref))).detail, "macOS")
-      const noSsh = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", findSsh: () => null })
+      const noSsh = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", hasApp: () => true, findSsh: () => null })
       assert.include((yield* Effect.flip(noSsh.check(ref))).detail, "ssh")
-      const ok = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", findSsh: () => "/usr/bin/ssh" })
+      const noApp = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", hasApp: () => false, findSsh: () => "/usr/bin/ssh" })
+      assert.include((yield* Effect.flip(noApp.check(ref))).detail, "Ghostty is not installed")
+      const ok = makeGhosttyOpener({ launcher: launcher.file, platform: "darwin", hasApp: () => true, findSsh: () => "/usr/bin/ssh" })
       yield* ok.check(ref)
     }))
 

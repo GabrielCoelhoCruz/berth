@@ -121,7 +121,7 @@ const info = (text: string) => ({ kind: "info" as const, text })
 const error = (text: string) => ({ kind: "error" as const, text })
 
 // A result that arrives later must not hide an error the user has not seen.
-// The next key press clears the error.
+// Esc clears the error, and so does a new action.
 const infoUnlessError = (model: PanelModel, text: string) => model.notice?.kind === "error" ? model.notice : info(text)
 
 export const panelUpdate = {
@@ -174,7 +174,10 @@ export const panelUpdate = {
       (p.action === "open" || p.action === "launch") && !machines.some((m) => sameRef(m.ref, p.ref))
     )
     if (orphan !== undefined) {
-      return $.evolve({ pending: withoutPending(orphan.ref, orphan.action), notice: info(`cancelled ${orphan.action} of ${orphan.ref.id}`) })
+      const text = orphan.action === "open"
+        ? `cancelled ssh to ${orphan.ref.id}`
+        : `cancelled the Ghostty window for ${orphan.ref.id}; if it was already opening, it may still appear`
+      return $.evolve({ pending: withoutPending(orphan.ref, orphan.action), notice: info(text) })
         .run(Command.interrupt(orphan.action === "open" ? OpenMachine : LaunchMachine, orphan.ref))
         .run(RefreshMachines.make())
     }

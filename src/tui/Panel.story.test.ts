@@ -246,6 +246,10 @@ describe("Panel open in Ghostty", () => {
       s.loaded("machines", { machines: [machine("bx_off", "stopped")], failures: [{ provider: "boat", message: "boat: HTTP 503" }] })
       s.send(PanelMessage.PressedEscape())
       assert.deepStrictEqual(s.interrupted.map((c) => c.args), [on])
+      assert.deepStrictEqual(s.model.notice, {
+        kind: "info",
+        text: "cancelled the Ghostty window for bx_on; if it was already opening, it may still appear"
+      })
       assert.deepStrictEqual(s.model.pending, [])
       s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
     }))
