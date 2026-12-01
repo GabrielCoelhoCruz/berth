@@ -64,11 +64,14 @@ export const AppsLive = Layer.effect(
     const configHome = yield* Config.String("XDG_CONFIG_HOME").pipe(Config.withDefault(join(homedir(), ".config")))
     const file = yield* Config.String("BERTH_APPS_FILE").pipe(Config.withDefault(join(configHome, "berth", "apps.json")))
     const preferred = yield* Config.option(Config.String("BERTH_APP"))
-    const text = yield* fs.readFileString(file).pipe(Effect.option)
-    const custom = Option.match(text, {
-      onNone: () => ({ specs: [], problems: [] }),
-      onSome: (t) => appsFromConfig(t, { file, reserved: BUILT_IN_IDS })
-    })
+    // No file is normal. A file berth cannot read is a problem that `berth apps` shows.
+    const exists = yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false))
+    const text = exists ? yield* fs.readFileString(file).pipe(Effect.result) : null
+    const custom = text === null
+      ? { specs: [], problems: [] }
+      : text._tag === "Success"
+      ? appsFromConfig(text.success, { file, reserved: BUILT_IN_IDS })
+      : { specs: [], problems: [`${file}: cannot read it`] }
     return makeApps({
       apps: [
         makeGhosttyOpener({}),

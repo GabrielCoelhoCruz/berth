@@ -1,7 +1,7 @@
 // The apps that can open an ssh session to a machine: terminals (a new window
 // runs ssh) and T3 Code (it connects to an SSH host by itself). berth lists the
 // ones installed here; apps.json adds any other app as a command.
-import { accessSync, constants, existsSync, readdirSync } from "node:fs"
+import { accessSync, constants, existsSync, readdirSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Context, Duration, Effect, Option, Schema } from "effect"
@@ -104,7 +104,8 @@ const launch = (
       ))
     }
     if (exited.value !== 0) {
-      const text = (yield* Effect.promise(() => stderr)).trim()
+      // A child of the launcher can keep stderr open, so the read has its own limit.
+      const text = Option.getOrElse(yield* Effect.promise(() => stderr).pipe(Effect.timeoutOption("1 second")), () => "").trim()
       if (text.includes(NOT_AUTHORIZED)) {
         return yield* Effect.fail(fail(
           "macOS does not let the app that runs berth control it; allow it in System Settings > Privacy & Security > Automation"
@@ -260,7 +261,7 @@ export interface CommandSpec {
 const isExecutable = (file: string) => {
   try {
     accessSync(file, constants.X_OK)
-    return true
+    return statSync(file).isFile()
   } catch {
     return false
   }

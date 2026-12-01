@@ -190,6 +190,27 @@ describe("command opener (apps.json)", () => {
       assert.isBelow(Date.now() - started, 3000)
     }))
 
+  it.live("a directory is not a program", () =>
+    Effect.gen(function*() {
+      const opener = makeCommandOpener({ id: "x", label: "X", argv: ["/usr/bin", "{alias}"] }, { findSsh: () => "/usr/bin/ssh" })
+      assert.isFalse(opener.installed())
+      assert.include((yield* Effect.flip(opener.check(ref))).detail, "/usr/bin")
+    }))
+
+  it.live("a failed launcher whose child keeps stderr open still fails within the wait", () =>
+    Effect.gen(function*() {
+      const dir = mkdtempSync(join(tmpdir(), "berth-open-"))
+      const file = join(dir, "launcher")
+      // The background sleep inherits stderr, so the pipe stays open after exit 1.
+      writeFileSync(file, "#!/bin/sh\necho boom >&2\nsleep 20 &\nexit 1\n")
+      chmodSync(file, 0o755)
+      const opener = makeTerminalAppOpener({ ...mac, osascript: file, waitAtMost: "3 seconds" })
+      const started = Date.now()
+      const error = yield* Effect.flip(opener.open(ref, target))
+      assert.isBelow(Date.now() - started, 5000)
+      assert.strictEqual(error._tag, "OpenFailed")
+    }))
+
   it.live("a program that is not there fails the check", () =>
     Effect.gen(function*() {
       const opener = makeCommandOpener({ id: "x", label: "X", argv: ["/nonexistent/x", "{alias}"] }, { findSsh: () => "/usr/bin/ssh" })

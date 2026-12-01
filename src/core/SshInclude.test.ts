@@ -5,51 +5,67 @@ import { addInclude, hasInclude, includeLineFor, SshInclude } from "./SshInclude
 
 const home = "/Users/me"
 const dir = "/Users/me/.ssh/berth"
+const line = "Include ~/.ssh/berth/berth-*.conf"
 
 describe("includeLineFor", () => {
-  it("uses ~ for a directory under home", () => {
-    assert.strictEqual(includeLineFor(dir, home), "Include ~/.ssh/berth/*.conf")
+  it("uses ~ for a directory under home, and loads only berth files", () => {
+    // Another .conf in the directory cannot change one of your aliases.
+    assert.strictEqual(includeLineFor(dir, home), line)
   })
 
   it("quotes an absolute path with a space", () => {
-    assert.strictEqual(includeLineFor("/Volumes/My Disk/berth", home), "Include \"/Volumes/My Disk/berth/*.conf\"")
+    assert.strictEqual(includeLineFor("/Volumes/My Disk/berth", home), "Include \"/Volumes/My Disk/berth/berth-*.conf\"")
+  })
+
+  it("quotes a path with an apostrophe: OpenSSH reads a bare ' as a quote", () => {
+    assert.strictEqual(includeLineFor("/Users/me/it's/berth", home), "Include \"~/it's/berth/berth-*.conf\"")
   })
 })
 
 describe("hasInclude", () => {
-  it("finds the ~ form, the absolute form, any case and extra patterns", () => {
-    assert.isTrue(hasInclude("Include ~/.ssh/berth/*.conf\n", dir, home))
-    assert.isTrue(hasInclude("  include /Users/me/.ssh/berth/*.conf\n", dir, home))
-    assert.isTrue(hasInclude("Include ~/.orbstack/ssh/config \"~/.ssh/berth/*.conf\"\n", dir, home))
+  it("finds the ~ form, the absolute form, any case, and an Include line with more patterns", () => {
+    assert.isTrue(hasInclude(`${line}\n`, dir, home))
+    assert.isTrue(hasInclude("  include /Users/me/.ssh/berth/berth-*.conf\n", dir, home))
+    assert.isTrue(hasInclude("Include ~/.orbstack/ssh/config \"~/.ssh/berth/berth-*.conf\"\n", dir, home))
   })
 
-  it("does not count a comment, another directory, or an Include inside a Host block", () => {
-    assert.isFalse(hasInclude("# Include ~/.ssh/berth/*.conf\n", dir, home))
-    assert.isFalse(hasInclude("Include ~/.ssh/other/*.conf\n", dir, home))
-    // ssh applies an Include under `Host x` only to x, so berth hosts stay invisible.
-    assert.isFalse(hasInclude("Host work\n  User me\n  Include ~/.ssh/berth/*.conf\n", dir, home))
+  it("does not count a comment, another directory, or the old *.conf pattern", () => {
+    assert.isFalse(hasInclude(`# ${line}\n`, dir, home))
+    assert.isFalse(hasInclude("Include ~/.ssh/other/berth-*.conf\n", dir, home))
+    assert.isFalse(hasInclude("Include ~/.ssh/berth/*.conf\n", dir, home))
   })
 
-  it("counts an Include after `Host *` or `Match all`, which apply to every host", () => {
-    assert.isTrue(hasInclude("Host *\n  AddKeysToAgent yes\nInclude ~/.ssh/berth/*.conf\n", dir, home))
-    assert.isTrue(hasInclude("Match all\nInclude ~/.ssh/berth/*.conf\n", dir, home))
+  it("counts it only above every setting: ssh keeps the first value, so a setting above it would win", () => {
+    // `StrictHostKeyChecking no` above the Include would turn off the host key pin.
+    assert.isFalse(hasInclude(`Host *\n  StrictHostKeyChecking no\n${line}\n`, dir, home))
+    assert.isFalse(hasInclude(`User me\n${line}\n`, dir, home))
+    assert.isFalse(hasInclude(`Host work\n  User me\n  ${line}\n`, dir, home))
+    // Comments and other Include lines above it are fine.
+    assert.isTrue(hasInclude(`# mine\nInclude ~/.orbstack/ssh/config\n${line}\n`, dir, home))
   })
 })
 
 describe("addInclude", () => {
-  it("puts the Include above the first Host block, so it applies to every host", () => {
+  it("puts the Include at the top, above every Host block and setting", () => {
     const before = "Host work\n  User me\n"
     const after = addInclude(before, dir, home)
     assert.isTrue(after.startsWith("# Added by berth"))
-    assert.isTrue(after.indexOf("Include ~/.ssh/berth/*.conf") < after.indexOf("Host work"))
+    assert.isTrue(after.indexOf(line) < after.indexOf("Host work"))
     assert.isTrue(after.endsWith(before))
     assert.isTrue(hasInclude(after, dir, home))
+  })
+
+  it("a berth Include lower in the file gets a new one at the top", () => {
+    const before = `Host *\n  StrictHostKeyChecking no\n${line}\n`
+    assert.isTrue(hasInclude(addInclude(before, dir, home), dir, home))
   })
 
   it("works on an empty file", () => {
     assert.isTrue(hasInclude(addInclude("", dir, home), dir, home))
   })
 })
+
+const platform = Layer.mergeAll(BunFileSystem.layer, BunPath.layer)
 
 const withHome = <A, E>(body: (home: string, fs: FileSystem.FileSystem) => Effect.Effect<A, E, SshInclude>) =>
   Effect.gen(function*() {
@@ -58,7 +74,7 @@ const withHome = <A, E>(body: (home: string, fs: FileSystem.FileSystem) => Effec
     return yield* body(temp, fs).pipe(
       Effect.provide(SshInclude.layer({ home: temp, dir: `${temp}/.ssh/berth` }))
     )
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(BunFileSystem.layer, BunPath.layer)))
+  }).pipe(Effect.scoped, Effect.provide(platform))
 
 describe("SshInclude service", () => {
   it.effect("creates ~/.ssh (0700) and ~/.ssh/config (0600) when they do not exist", () =>
@@ -106,7 +122,20 @@ describe("SshInclude service", () => {
         yield* fs.symlink(`${home}/dotfiles/ssh_config`, `${home}/.ssh/config`)
         yield* (yield* SshInclude).install
         assert.strictEqual((yield* fs.lstat(`${home}/.ssh/config`)).type, "SymbolicLink")
-        assert.include(yield* fs.readFileString(`${home}/dotfiles/ssh_config`), "Include ~/.ssh/berth/*.conf")
+        assert.include(yield* fs.readFileString(`${home}/dotfiles/ssh_config`), line)
       })
     ))
+
+  it.effect("refuses a directory that an ssh config line cannot hold, and writes nothing", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const temp = yield* fs.makeTempDirectoryScoped()
+      for (const bad of ["a\"b", "a$b", "a%b", "a\\b", "a[b"]) {
+        const install = Effect.flatMap(SshInclude, (include) => include.install).pipe(
+          Effect.provide(SshInclude.layer({ home: temp, dir: `${temp}/${bad}` }))
+        )
+        assert.strictEqual((yield* Effect.flip(install))._tag, "SshIncludeFailed")
+      }
+      assert.isFalse(yield* fs.exists(`${temp}/.ssh/config`))
+    }).pipe(Effect.scoped, Effect.provide(platform)))
 })

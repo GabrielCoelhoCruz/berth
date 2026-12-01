@@ -48,7 +48,7 @@ The URL ends with `#t=<token>`. Every API request needs that token, and the serv
 | `t3code` | T3 Code (macOS) | Writes the ssh host and opens T3 Code. In T3 Code, add an SSH environment and pick the host that berth names (`berth-<provider>-<id>`). T3 Code then installs its server on the machine. |
 | any | `apps.json` | Runs your command. |
 
-T3 Code reads only `~/.ssh/config`. Run `berth setup ssh` once: it adds two lines to the top of that file (a comment and `Include ~/.ssh/berth/*.conf`). Delete them to undo. With that line, plain `ssh berth-boat-<id>` also works. berth does not change `~/.ssh/config` in any other way.
+T3 Code reads only `~/.ssh/config`. Run `berth setup ssh` once: it adds two lines to the top of that file (a comment and `Include ~/.ssh/berth/berth-*.conf`). Delete them to undo. With that line, plain `ssh berth-boat-<id>` also works. berth does not change `~/.ssh/config` in any other way.
 
 To add any other app, write `~/.config/berth/apps.json` (`BERTH_APPS_FILE` to change the path). `argv[0]` is an absolute path. berth fills `{ssh}`, `{config}`, `{alias}` and `{command}` (the full shell-quoted ssh command) in each argument, with no shell in between:
 

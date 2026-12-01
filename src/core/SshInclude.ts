@@ -3,34 +3,37 @@
 import { Context, Effect, FileSystem, Layer, Path } from "effect"
 import { SshIncludeFailed } from "#domain/errors"
 
-const patternFor = (dir: string) => `${dir}/*.conf`
+// Only berth's own files (SshConfig names them berth-<provider>-<id>.conf), so
+// another .conf in the directory cannot change one of your aliases.
+const patternFor = (dir: string) => `${dir}/berth-*.conf`
 
-// `~/.ssh/berth/*.conf` when the directory is under home: easier to read.
+// Characters an ssh config line cannot hold in a path: OpenSSH has no escape
+// for a double quote, and expands % and ${...}; T3 Code skips [ patterns.
+const UNSAFE_DIR = /["\\%$[\u0000-\u001f]/
+
+// `~/.ssh/berth/berth-*.conf` when the directory is under home: easier to read.
+// A space or a ' needs double quotes: OpenSSH reads a bare ' as a quote.
 export const includeLineFor = (dir: string, home: string): string => {
   const pattern = patternFor(dir)
   const short = pattern.startsWith(`${home}/`) ? `~/${pattern.slice(home.length + 1)}` : pattern
-  return /\s/.test(short) ? `Include "${short}"` : `Include ${short}`
+  return /[\s']/.test(short) ? `Include "${short}"` : `Include ${short}`
 }
 
 // ssh config arguments: words, or "quoted words".
 const words = (text: string): Array<string> => [...text.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]!)
 
-// True when an Include of the berth directory applies to every host: before
-// the first Host block, or after `Host *` or `Match all`.
+// True when the berth Include comes before every setting and Host block. ssh
+// keeps the first value it reads, so a setting above the Include (for example
+// `StrictHostKeyChecking no` under `Host *`) would win over the berth file.
 export const hasInclude = (config: string, dir: string, home: string): boolean => {
   const wanted = patternFor(dir)
   const expand = (arg: string) => (arg.startsWith("~/") ? `${home}/${arg.slice(2)}` : arg)
-  let everyHost = true
   for (const raw of config.split(/\r?\n/)) {
     const line = raw.trim()
     if (line === "" || line.startsWith("#")) continue
     const match = /^(\S+?)(?:\s*=\s*|\s+)(.*)$/.exec(line)
-    if (match === null) continue
-    const keyword = match[1]!.toLowerCase()
-    const args = words(match[2]!)
-    if (keyword === "host") everyHost = args.length === 1 && args[0] === "*"
-    else if (keyword === "match") everyHost = args.length === 1 && args[0]!.toLowerCase() === "all"
-    else if (keyword === "include" && everyHost && args.some((arg) => expand(arg) === wanted)) return true
+    if (match === null || match[1]!.toLowerCase() !== "include") return false
+    if (words(match[2]!).some((arg) => expand(arg) === wanted)) return true
   }
   return false
 }
@@ -72,6 +75,9 @@ export class SshInclude extends Context.Service<SshInclude, {
         )
 
         const install = Effect.gen(function*() {
+          if (UNSAFE_DIR.test(dir)) {
+            return yield* Effect.fail(new SshIncludeFailed({ file: configFile, detail: `BERTH_SSH_DIR ${JSON.stringify(dir)} has a character ssh config cannot hold` }))
+          }
           const text = yield* read
           if (hasInclude(text, dir, home)) return "already" as const
           if (!(yield* fs.exists(sshDir).pipe(fail(`cannot read ${sshDir}`)))) {
