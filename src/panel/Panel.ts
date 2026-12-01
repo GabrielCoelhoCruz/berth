@@ -21,10 +21,13 @@ export class ListMachines extends Query.Service<ListMachines>()("berth/ListMachi
   tags: [MachinesTag]
 }) {}
 
-// The apps installed on the computer that runs berth. They do not change while it runs.
+// The apps installed on the computer that runs berth. The browser gets an empty
+// list while the server is down, so the list refreshes like the machines.
 export class ListApps extends Query.Service<ListApps>()("berth/ListApps", {
   success: Schema.Array(AppInfo),
-  staleTime: "1 hour"
+  staleTime: "5 seconds",
+  refetchInterval: "15 seconds",
+  tags: [MachinesTag]
 }) {}
 
 // "open" is ssh in this terminal; "launch" opens the machine in an app.

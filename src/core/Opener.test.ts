@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Fiber } from "effect"
 import {
   type AppOpener,
   appsFromConfig,
@@ -188,6 +188,47 @@ describe("command opener (apps.json)", () => {
       const started = Date.now()
       yield* opener.open(ref, target)
       assert.isBelow(Date.now() - started, 3000)
+    }))
+
+  it.live("berth can exit while an app from apps.json keeps running", () =>
+    Effect.gen(function*() {
+      const dir = mkdtempSync(join(tmpdir(), "berth-open-"))
+      const app = join(dir, "fg")
+      writeFileSync(app, "#!/bin/sh\nsleep 10\n")
+      chmodSync(app, 0o755)
+      const script = join(dir, "run.ts")
+      writeFileSync(
+        script,
+        [
+          `import { Effect } from "effect"`,
+          `import { makeCommandOpener } from ${JSON.stringify(new URL("./Opener.ts", import.meta.url).pathname)}`,
+          `const opener = makeCommandOpener({ id: "fg", label: "Fg", argv: [${JSON.stringify(app)}] }, { findSsh: () => "/usr/bin/ssh", grace: "200 millis" })`,
+          `await Effect.runPromise(opener.open({ provider: "fake", id: "x" }, { alias: "a", configFile: "/tmp/a.conf" }))`,
+          ""
+        ].join("\n")
+      )
+      const started = Date.now()
+      const proc = Bun.spawn(["bun", script], { cwd: new URL("../..", import.meta.url).pathname, stdout: "ignore", stderr: "ignore" })
+      yield* Effect.promise(() => proc.exited)
+      assert.isBelow(Date.now() - started, 6000)
+    }))
+
+  it.live("Esc during the wait stops it at once and kills the launcher", () =>
+    Effect.gen(function*() {
+      const dir = mkdtempSync(join(tmpdir(), "berth-open-"))
+      const file = join(dir, "launcher")
+      const pidFile = join(dir, "pid")
+      writeFileSync(file, `#!/bin/sh\necho $$ > "${pidFile}"\nexec sleep 30\n`)
+      chmodSync(file, 0o755)
+      const opener = makeTerminalAppOpener({ ...mac, osascript: file, waitAtMost: "30 seconds" })
+      const fiber = yield* Effect.forkChild(opener.open(ref, target))
+      yield* Effect.sleep("500 millis")
+      const started = Date.now()
+      yield* Fiber.interrupt(fiber)
+      assert.isBelow(Date.now() - started, 2000)
+      yield* Effect.sleep("200 millis")
+      const pid = Number(readFileSync(pidFile, "utf8"))
+      assert.throws(() => process.kill(pid, 0))
     }))
 
   it.live("a directory is not a program", () =>

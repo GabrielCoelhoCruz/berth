@@ -73,47 +73,76 @@ const NOT_AUTHORIZED = "-1743"
 //   terminal from apps.json that runs in the foreground), so the open is done.
 type Wait = { readonly wait: Duration.Input } | { readonly grace: Duration.Input }
 
-// Starts a launcher and waits for it. Killing a launcher cannot take back a
-// window the system already opened, so this always runs to the end.
+// Starts a launcher and waits for it. An interrupt (Esc) kills a launcher that
+// is still running; a window macOS already accepted may still appear, and the
+// panel says so.
 const launch = (
   fail: (detail: string) => OpenFailed,
   argv: ReadonlyArray<string>,
   options: { readonly stdin?: string } & Wait
 ): Effect.Effect<void, OpenFailed> =>
-  Effect.uninterruptible(Effect.gen(function*() {
-    const proc = yield* Effect.try({
-      try: () =>
-        Bun.spawn([...argv], {
-          stdin: options.stdin === undefined ? "ignore" : new Blob([options.stdin]),
-          stdout: "ignore",
-          stderr: "pipe"
+  Effect.suspend(() => {
+    // A detached app keeps running after berth is done with it.
+    let detached = false
+    return Effect.acquireUseRelease(
+      Effect.try({
+        try: () =>
+          Bun.spawn([...argv], {
+            stdin: options.stdin === undefined ? "ignore" : new Blob([options.stdin]),
+            stdout: "ignore",
+            stderr: "pipe"
+          }),
+        catch: (cause) => fail(`cannot start ${argv[0]}: ${String(cause)}`)
+      }),
+      (proc) =>
+        Effect.gen(function*() {
+          // Read stderr with a reader berth can cancel: an open read keeps Bun
+          // running, and a detached app may never close its stderr.
+          const reader = proc.stderr.getReader()
+          const chunks: Array<Uint8Array> = []
+          const drained = (async () => {
+            try {
+              for (;;) {
+                const { value, done } = await reader.read()
+                if (done) return
+                chunks.push(value)
+              }
+            } catch {
+              // Cancelled.
+            }
+          })()
+          const stopReading = Effect.sync(() => void reader.cancel().catch(() => {}))
+          const limit = "grace" in options ? options.grace : options.wait
+          const exited = yield* Effect.promise(() => proc.exited).pipe(Effect.timeoutOption(limit))
+          if (Option.isNone(exited)) {
+            yield* stopReading
+            if ("grace" in options) {
+              detached = true
+              proc.unref()
+              return
+            }
+            return yield* Effect.fail(fail(
+              `macOS did not answer in ${Duration.format(Duration.fromInputUnsafe(limit))}; it may be asking for permission in a dialog`
+            ))
+          }
+          // A child of the launcher can keep stderr open, so the read has its own limit.
+          yield* Effect.promise(() => drained).pipe(Effect.timeoutOption("1 second"))
+          yield* stopReading
+          if (exited.value === 0) return
+          const text = Buffer.concat(chunks).toString("utf8").trim()
+          if (text.includes(NOT_AUTHORIZED)) {
+            return yield* Effect.fail(fail(
+              "macOS does not let the app that runs berth control it; allow it in System Settings > Privacy & Security > Automation"
+            ))
+          }
+          return yield* Effect.fail(fail(text === "" ? `${argv[0]} exited with ${exited.value}` : text))
         }),
-      catch: (cause) => fail(`cannot start ${argv[0]}: ${String(cause)}`)
-    })
-    const stderr = new Response(proc.stderr).text()
-    const limit = "grace" in options ? options.grace : options.wait
-    const exited = yield* Effect.promise(() => proc.exited).pipe(Effect.timeoutOption(limit))
-    if (Option.isNone(exited)) {
-      if ("grace" in options) {
-        proc.unref()
-        return
-      }
-      proc.kill()
-      return yield* Effect.fail(fail(
-        `macOS did not answer in ${Duration.format(Duration.fromInputUnsafe(limit))}; it may be asking for permission in a dialog`
-      ))
-    }
-    if (exited.value !== 0) {
-      // A child of the launcher can keep stderr open, so the read has its own limit.
-      const text = Option.getOrElse(yield* Effect.promise(() => stderr).pipe(Effect.timeoutOption("1 second")), () => "").trim()
-      if (text.includes(NOT_AUTHORIZED)) {
-        return yield* Effect.fail(fail(
-          "macOS does not let the app that runs berth control it; allow it in System Settings > Privacy & Security > Automation"
-        ))
-      }
-      return yield* Effect.fail(fail(text === "" ? `${argv[0]} exited with ${exited.value}` : text))
-    }
-  }))
+      (proc) =>
+        Effect.sync(() => {
+          if (!detached && proc.exitCode === null) proc.kill()
+        })
+    )
+  })
 
 interface MacOptions {
   readonly platform?: string
