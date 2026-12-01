@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import { fileURLToPath } from "node:url"
 import { BunHttpServer } from "@effect/platform-bun"
 import { Console, Effect, Layer } from "effect"
 import { HttpRouter } from "effect/http"
@@ -9,7 +10,7 @@ import { webApp } from "./server.ts"
 const buildClient = Effect.tryPromise({
   try: async () => {
     const result = await Bun.build({
-      entrypoints: [new URL("./main.ts", import.meta.url).pathname],
+      entrypoints: [fileURLToPath(new URL("./main.ts", import.meta.url))],
       target: "browser",
       format: "esm",
       minify: true
@@ -22,12 +23,29 @@ const buildClient = Effect.tryPromise({
   catch: (cause) => new Error(`cannot build the browser panel: ${String(cause)}`)
 })
 
+// Opens the URL in the default browser. The script goes through stdin, so the
+// token is never in a process argument list (`ps` shows those to every user).
+const openInBrowser = (url: string) =>
+  Effect.promise(async () => {
+    if (process.platform !== "darwin") return false
+    const proc = Bun.spawn(["/usr/bin/osascript", "-"], {
+      stdin: new Blob([`open location ${JSON.stringify(url)}\n`]),
+      stdout: "ignore",
+      stderr: "ignore"
+    })
+    return (await proc.exited) === 0
+  })
+
 export const serveWeb = (options: { readonly port: number; readonly open: boolean }) =>
   Effect.gen(function*() {
+    if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) {
+      return yield* Effect.fail(new Error(`--port must be 1 to 65535, not ${options.port}`))
+    }
     const clientJs = yield* buildClient
     // A new token each start: an old URL stops working when berth web restarts.
     const token = randomBytes(24).toString("base64url")
-    const url = `http://127.0.0.1:${options.port}/#t=${token}`
+    const base = `http://127.0.0.1:${options.port}/`
+    const url = `${base}#t=${token}`
     const server = HttpRouter.serve(webApp({ port: options.port, token, clientJs: Effect.succeed(clientJs) }), {
       disableListenLog: true,
       disableLogger: true
@@ -36,11 +54,15 @@ export const serveWeb = (options: { readonly port: number; readonly open: boolea
     // Build the server first, so a busy port fails before a URL is printed.
     return yield* Effect.gen(function*() {
       yield* Layer.build(server)
-      yield* Console.error(`berth web: ${url}`)
-      yield* Console.error("Keep this URL private: it can stop your machines. Ctrl-C stops the server.")
-      if (options.open && process.platform === "darwin") {
-        yield* Effect.sync(() => Bun.spawn(["/usr/bin/open", url], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }))
+      const opened = options.open && (yield* openInBrowser(url))
+      if (opened) {
+        yield* Console.error(`berth web: opened ${base} in your browser`)
+      } else {
+        // Only here does the token reach the terminal: the user asked for the URL.
+        yield* Console.error(`berth web: ${url}`)
+        yield* Console.error("Keep this URL private: it can stop your machines.")
       }
+      yield* Console.error("Ctrl-C stops the server.")
       return yield* Effect.never
     }).pipe(Effect.scoped)
   })

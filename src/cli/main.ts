@@ -80,7 +80,15 @@ const web = Command.make(
     port: Flag.Int("port").pipe(Flag.withDescription("Port on 127.0.0.1"), Flag.withDefault(4519)),
     noOpen: Flag.Boolean("no-open").pipe(Flag.withDescription("Print the URL, do not open a browser"), Flag.withDefault(false))
   },
-  ({ port, noOpen }) => serveWeb({ port, open: !noOpen })
+  ({ port, noOpen }) =>
+    serveWeb({ port, open: !noOpen }).pipe(
+      // A bad port or a build error is one line and exit 1, not a stack trace.
+      Effect.catch((error) =>
+        Effect.andThen(Console.error(`berth web: ${error.message}`), Effect.sync(() => {
+          process.exitCode = 1
+        }))
+      )
+    )
 ).pipe(Command.withDescription("The same panel in your browser, served on 127.0.0.1"))
 
 const berth = Command.make("berth", {}, () => runPanel).pipe(

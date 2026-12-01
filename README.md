@@ -31,9 +31,9 @@ op run --env-file=.env.op -- bun run berth
 
 `berth web` serves the same panel on `http://127.0.0.1:4519` (`--port` to change it) and opens it in your browser (`--no-open` only prints the URL). The page runs the same update as the terminal panel; the server runs the same Commands, so the provider keys never reach the browser.
 
-In the browser, Enter and the Ghostty button open the machine in a new Ghostty window: a browser has no terminal to hand to `ssh`.
+In the browser, `g` and the Ghostty button open the machine in a new Ghostty window: a browser has no terminal to hand to `ssh`. Enter is left to the focused button.
 
-The URL ends with `#t=<token>`. Every API request needs that token, and the server answers only to the Host `127.0.0.1` or `localhost`, so another web page cannot call it. Keep the URL private: it can stop your machines. A restart makes a new token.
+The URL ends with `#t=<token>`. Every API request needs that token, and the server answers only to the Host `127.0.0.1` or `localhost`, so another web page cannot call it. berth opens the browser without putting the token in a process argument, and prints the full URL only with `--no-open`. Keep that URL private: it can stop your machines. A restart makes a new token. Two tabs cannot act on the same machine at once: the second gets "another berth page is acting on this machine".
 
 ## Keys
 

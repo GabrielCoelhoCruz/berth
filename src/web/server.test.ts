@@ -23,10 +23,10 @@ const machine = (id: string, name: string, status: Machine["status"]): Machine =
   size: null
 })
 
-const setup = (options: { readonly checkFails?: boolean } = {}) =>
+const setup = (options: { readonly checkFails?: boolean; readonly transition?: string } = {}) =>
   Effect.gen(function*() {
     const fake = yield* makeFakeProvider([machine("fk_a", "api", "running"), machine("fk_b", "old", "stopped")], {
-      transition: "10 millis"
+      transition: (options.transition ?? "10 millis") as "10 millis"
     })
     const prepared: Array<string> = []
     const opened: Array<string> = []
@@ -149,6 +149,21 @@ describe("berth web server: the API", () => {
       const body = (yield* Effect.promise(() => response.json())) as { _tag: string }
       assert.strictEqual(body._tag, "FailedLaunchMachine")
       assert.deepStrictEqual(prepared, [])
+    }).pipe(Effect.scoped))
+
+  it.live("a second action on a machine that is busy (another tab) is 409, and the first one still runs", () =>
+    Effect.gen(function*() {
+      const { call, opened } = yield* setup({ transition: "300 millis" })
+      const [first, second] = yield* Effect.all([
+        call(Paths.change, { method: "POST", body: { provider: "fake", id: "fk_b", action: "resume" } }),
+        Effect.andThen(Effect.sleep("50 millis"), call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_b" } }))
+      ], { concurrency: "unbounded" })
+      assert.strictEqual(first.status, 200)
+      assert.strictEqual(second.status, 409)
+      assert.deepStrictEqual(opened, [])
+      // Another machine is not blocked.
+      const other = yield* call(Paths.launch, { method: "POST", body: { provider: "fake", id: "fk_a" } })
+      assert.strictEqual(other.status, 200)
     }).pipe(Effect.scoped))
 
   it.live("GET on a POST route is not allowed", () =>

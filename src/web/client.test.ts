@@ -81,6 +81,17 @@ describe("browser Command layers", () => {
     }).pipe(Effect.provide(webCommandLayers({ token, baseUrl: "http://127.0.0.1:4519" }).pipe(Layer.provide(http.layer))))
   })
 
+  it.effect("another page acting on the same machine is a readable failure", () => {
+    const http = fakeHttp(() => new Response("", { status: 409 }))
+    return Effect.gen(function*() {
+      const message = yield* LaunchMachine.make(ref).effect
+      assert.deepStrictEqual(
+        message,
+        PanelMessage.FailedLaunchMachine({ ref, message: "another berth page is acting on this machine; wait for it" })
+      )
+    }).pipe(Effect.provide(webCommandLayers({ token, baseUrl: "http://127.0.0.1:4519" }).pipe(Layer.provide(http.layer))))
+  })
+
   it.effect("the list shows an unreachable server as a failure line", () => {
     const http = fakeHttp(() => "unreachable")
     return Effect.gen(function*() {

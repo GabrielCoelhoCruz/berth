@@ -132,6 +132,22 @@ const error = (text: string) => ({ kind: "error" as const, text })
 // Esc clears the error, and so does a new action.
 const infoUnlessError = (model: PanelModel, text: string) => model.notice?.kind === "error" ? model.notice : info(text)
 
+// Escape stops berth from waiting. A provider that already accepted a
+// request may still finish it, so the text says so.
+const cancelText = (action: PendingKind, name: string, provider: string): string =>
+  action === "open"
+    ? `cancelled ssh to ${name}`
+    : action === "launch"
+    ? `cancelled the Ghostty window for ${name}; if it was already opening, it may still appear`
+    : `stopped waiting for ${action} of ${name}; ${provider} may still finish it`
+
+const interruptOf = (action: PendingKind, ref: MachineRef) =>
+  action === "open"
+    ? Command.interrupt(OpenMachine, ref)
+    : action === "launch"
+    ? Command.interrupt(LaunchMachine, ref)
+    : Command.interrupt(ChangeMachineState, ref)
+
 export const panelUpdate = {
   MovedSelection: PanelDef.update("MovedSelection", ($, { delta }) => {
     const machines = machinesOf($.queries)
@@ -181,17 +197,12 @@ export const panelUpdate = {
   PressedEscape: PanelDef.update("PressedEscape", ($) => {
     if ($.model.confirmStop !== null) return $.evolve({ confirmStop: null })
     const machines = machinesOf($.queries)
-    // An open or launch whose row left the list (its provider failed) cannot be
+    // An action whose row left the list (its provider failed) cannot be
     // selected, and an open would block every other open. Escape cancels it.
-    const orphan = $.model.pending.find((p) =>
-      (p.action === "open" || p.action === "launch") && !machines.some((m) => sameRef(m.ref, p.ref))
-    )
+    const orphan = $.model.pending.find((p) => !machines.some((m) => sameRef(m.ref, p.ref)))
     if (orphan !== undefined) {
-      const text = orphan.action === "open"
-        ? `cancelled ssh to ${orphan.ref.id}`
-        : `cancelled the Ghostty window for ${orphan.ref.id}; if it was already opening, it may still appear`
-      return $.evolve({ pending: withoutPending(orphan.ref, orphan.action), notice: info(text) })
-        .run(Command.interrupt(orphan.action === "open" ? OpenMachine : LaunchMachine, orphan.ref))
+      return $.evolve({ pending: withoutPending(orphan.ref, orphan.action), notice: info(cancelText(orphan.action, orphan.ref.id, orphan.ref.provider)) })
+        .run(interruptOf(orphan.action, orphan.ref))
         .run(RefreshMachines.make())
     }
     const machine = selectedMachine($.model, machines)
@@ -200,22 +211,10 @@ export const panelUpdate = {
     if (busy === undefined) return $.evolve({ notice: null })
     // Escape stops berth from waiting. A provider that already accepted the
     // request may still finish it, so say so and refresh the list.
-    const step = $.evolve({
+    return $.evolve({
       pending: withoutPending(machine.ref, busy.action),
-      notice: info(
-        busy.action === "open"
-          ? `cancelled ssh to ${machine.name}`
-          : busy.action === "launch"
-          ? `cancelled the Ghostty window for ${machine.name}; if it was already opening, it may still appear`
-          : `stopped waiting for ${busy.action} of ${machine.name}; ${machine.ref.provider} may still finish it`
-      )
-    })
-    const interrupt = busy.action === "open"
-      ? Command.interrupt(OpenMachine, machine.ref)
-      : busy.action === "launch"
-      ? Command.interrupt(LaunchMachine, machine.ref)
-      : Command.interrupt(ChangeMachineState, machine.ref)
-    return step.run(interrupt).run(RefreshMachines.make())
+      notice: info(cancelText(busy.action, machine.name, machine.ref.provider))
+    }).run(interruptOf(busy.action, machine.ref)).run(RefreshMachines.make())
   }),
 
   PressedOpen: PanelDef.update("PressedOpen", ($) => {

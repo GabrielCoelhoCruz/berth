@@ -1,6 +1,6 @@
 // The browser panel: the same Model, Messages and update as the terminal
-// panel, with an HTML view. Enter opens Ghostty, because a browser has no
-// terminal to hand to ssh.
+// panel, with an HTML view. g opens Ghostty, because a browser has no
+// terminal to hand to ssh. Enter is left to the focused button.
 import { Head } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { AsyncResult } from "effect/reactivity"
@@ -12,7 +12,6 @@ const SHORTCUTS = [
   { key: "k", message: PanelMessage.MovedSelection({ delta: -1 }) },
   { key: "ArrowDown", message: PanelMessage.MovedSelection({ delta: 1 }) },
   { key: "j", message: PanelMessage.MovedSelection({ delta: 1 }) },
-  { key: "Enter", message: PanelMessage.PressedLaunch({ ref: null }) },
   { key: "g", message: PanelMessage.PressedLaunch({ ref: null }) },
   { key: "w", message: PanelMessage.PressedResume({ ref: null }) },
   { key: "s", message: PanelMessage.PressedStop({ ref: null }) },
@@ -26,7 +25,7 @@ const CAN_STOP: ReadonlySet<Machine["status"]> = new Set(["running", "busy", "er
 
 const KEYS: ReadonlyArray<readonly [string, string]> = [
   ["↑↓", "move"],
-  ["enter", "ghostty"],
+  ["g", "ghostty"],
   ["w", "wake"],
   ["s", "stop"],
   ["esc", "cancel"],

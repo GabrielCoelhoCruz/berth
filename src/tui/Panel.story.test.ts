@@ -134,6 +134,18 @@ describe("Panel actions", () => {
       s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
     }))
 
+  it.effect("Escape cancels a wake whose row left the list", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.send(PanelMessage.MovedSelection({ delta: 1 })).send(PanelMessage.PressedResume({ ref: null }))
+      s.loaded("machines", { machines: [machine("bx_on", "running")], failures: [{ provider: "boat", message: "boat: HTTP 503" }] })
+      s.send(PanelMessage.PressedEscape())
+      assert.deepStrictEqual(s.interrupted.map((c) => c.args), [{ provider: "boat", id: "bx_off", action: "resume" }])
+      assert.deepStrictEqual(s.model.pending, [])
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "stopped waiting for resume of bx_off; boat may still finish it" })
+      s.expectExact(RefreshMachines).resolve(RefreshMachines, Component.noop)
+    }))
+
   it.effect("y does not stop a machine whose row left the list", () =>
     Effect.gen(function*() {
       const s = yield* loaded()

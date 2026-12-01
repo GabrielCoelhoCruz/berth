@@ -19,6 +19,8 @@ const call = <A, I>(
     Effect.flatMap((response) =>
       response.status === 401 || response.status === 403
         ? Effect.fail(REFUSED)
+        : response.status === 409
+        ? Effect.fail("another berth page is acting on this machine; wait for it")
         : response.status !== 200
         ? Effect.fail(`the berth server answered HTTP ${response.status}`)
         : HttpClientResponse.schemaBodyJson(schema)(response).pipe(

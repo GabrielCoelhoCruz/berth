@@ -40,10 +40,10 @@ describe("Web panel", () => {
         .expect(HtmlLocator.role("status")).toHaveText("opened old in Ghostty")
     }).pipe(Effect.scoped))
 
-  it.effect("Enter opens the selected machine in Ghostty: a browser has no terminal for ssh here", () =>
+  it.effect("g opens the selected machine in Ghostty: a browser has no terminal for ssh here", () =>
     Effect.gen(function*() {
       const s = yield* loaded()
-      s.fireDocument("keydown", { key: "j" }).fireDocument("keydown", { key: "Enter" })
+      s.fireDocument("keydown", { key: "j" }).fireDocument("keydown", { key: "g" })
         .expectExact(LaunchMachine.make({ provider: "boat", id: "bx_off" }))
         .resolve(LaunchMachine, PanelMessage.SucceededLaunchMachine({ ref: { provider: "boat", id: "bx_off" } }))
     }).pipe(Effect.scoped))
@@ -100,5 +100,13 @@ describe("Web panel buttons on a machine in transition", () => {
         .expect(button("Wake booting")).toBeAbsent()
         .expect(button("Stop booting")).toBeAbsent()
         .expect(button("Open booting in Ghostty")).toExist()
+    }).pipe(Effect.scoped))
+})
+
+describe("Web panel keys and focused buttons", () => {
+  it.effect("Enter is not a page shortcut, so a focused button keeps its own Enter", () =>
+    Effect.gen(function*() {
+      const s = yield* loaded()
+      s.fireDocument("keydown", { key: "Enter" }).expectIgnored().expectNone()
     }).pipe(Effect.scoped))
 })

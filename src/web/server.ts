@@ -52,6 +52,20 @@ export const webApp = (options: {
 
     const message = HttpServerResponse.schemaJson(PanelMessage)
 
+    // One action per machine at a time, across every tab. A tab that stops a
+    // machine while another opens it would otherwise open a stopped machine.
+    const busy = new Set<string>()
+    const oneAtATime = (args: { readonly provider: string; readonly id: string }, run: Handler): Handler =>
+      Effect.suspend(() => {
+        const key = `${args.provider}:${args.id}`
+        if (busy.has(key)) return Effect.succeed(HttpServerResponse.empty({ status: 409 }))
+        return Effect.acquireUseRelease(
+          Effect.sync(() => busy.add(key)),
+          () => run,
+          () => Effect.sync(() => busy.delete(key))
+        )
+      })
+
     return HttpRouter.addAll([
       HttpRouter.route("GET", "/", guarded(false, Effect.succeed(HttpServerResponse.html(page)))),
       HttpRouter.route(
@@ -72,9 +86,9 @@ export const webApp = (options: {
         guarded(
           true,
           HttpServerRequest.schemaBodyJson(ChangeArgs).pipe(
-            Effect.flatMap((args) => ChangeMachineState.make(args).effect),
-            Effect.provideContext(commands),
-            Effect.flatMap(message)
+            Effect.flatMap((args) =>
+              oneAtATime(args, ChangeMachineState.make(args).effect.pipe(Effect.provideContext(commands), Effect.flatMap(message)))
+            )
           )
         )
       ),
@@ -84,9 +98,9 @@ export const webApp = (options: {
         guarded(
           true,
           HttpServerRequest.schemaBodyJson(LaunchArgs).pipe(
-            Effect.flatMap((args) => LaunchMachine.make(args).effect),
-            Effect.provideContext(commands),
-            Effect.flatMap(message)
+            Effect.flatMap((args) =>
+              oneAtATime(args, LaunchMachine.make(args).effect.pipe(Effect.provideContext(commands), Effect.flatMap(message)))
+            )
           )
         )
       )
