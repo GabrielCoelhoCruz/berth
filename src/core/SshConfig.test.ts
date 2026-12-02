@@ -135,6 +135,26 @@ describe("SshConfig", () => {
       }
     }).pipe(Effect.scoped, Effect.provide(platform)))
 
+  it.effect("refuses a private directory under a parent other users can write: they could swap it", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      yield* fs.writeFileString(`${dir}/id_test.pub`, "ssh-ed25519 PUBKEY me@mac\n")
+      yield* fs.makeDirectory(`${dir}/open/berth`, { recursive: true })
+      yield* fs.chmod(`${dir}/open`, 0o777)
+      yield* fs.chmod(`${dir}/open/berth`, 0o700)
+      const write = SshConfig.use((ssh) => ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, access))
+      const error = yield* write.pipe(
+        Effect.provide(SshConfig.layer({ dir: `${dir}/open/berth`, identityFile: `${dir}/id_test` })),
+        Effect.flip
+      )
+      assert.include(error.detail, "other users can write to")
+      assert.include(error.detail, "/open")
+      // A sticky directory (like /tmp) lets nobody swap what another user owns.
+      yield* fs.chmod(`${dir}/open`, 0o1777)
+      yield* write.pipe(Effect.provide(SshConfig.layer({ dir: `${dir}/open/berth`, identityFile: `${dir}/id_test` })))
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
   it.effect("refuses a path with a quote, which ssh cannot parse", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem

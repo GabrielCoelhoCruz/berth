@@ -56,6 +56,57 @@ describe("readHostAliases", () => {
     }, (home) =>
       Effect.map(aliases(home), (list) => assert.deepStrictEqual(list, ["from-a", "from-b", "from-other", "last"]))))
 
+  it.effect("a comment at the end of a line is not a host; single quotes work, as in OpenSSH", () =>
+    withHome({
+      ".ssh/config": "Host work # staging comment\nHost 'quoted' \"double\"\n"
+    }, (home) => Effect.map(aliases(home), (list) => assert.deepStrictEqual(list, ["work", "quoted", "double"]))))
+
+  it.effect("skips user@host: ssh would read it as a user and another host", () =>
+    withHome({
+      ".ssh/config": "Host deploy@prod prod\n"
+    }, (home) => Effect.map(aliases(home), (list) => assert.deepStrictEqual(list, ["prod"]))))
+
+  it.effect("follows an Include only where ssh applies it to every host", () =>
+    withHome({
+      ".ssh/config": [
+        "Host a b",
+        "  Include only-for-a-b",
+        "Host *",
+        "  Include for-all",
+        "Match host x",
+        "  Include only-for-x",
+        "Match all",
+        "  Include also-for-all",
+        ""
+      ].join("\n"),
+      ".ssh/only-for-a-b": "Host staging\n",
+      ".ssh/for-all": "Host from-star\n",
+      ".ssh/only-for-x": "Host from-match\n",
+      ".ssh/also-for-all": "Host from-match-all\n"
+    }, (home) => Effect.map(aliases(home), (list) => assert.deepStrictEqual(list, ["a", "b", "from-star", "from-match-all"]))))
+
+  it.effect("follows a symlinked file in an Include glob (dotfiles)", () =>
+    withHome({
+      ".ssh/config": "Include config.d/*\n",
+      "dotfiles/work.conf": "Host linked\n"
+    }, (home) =>
+      Effect.gen(function*() {
+        const fs = yield* FileSystem.FileSystem
+        yield* fs.makeDirectory(`${home}/.ssh/config.d`)
+        yield* fs.symlink(`${home}/dotfiles/work.conf`, `${home}/.ssh/config.d/work.conf`)
+        assert.deepStrictEqual(yield* aliases(home), ["linked"])
+      })))
+
+  it.effect("a file that includes itself twice is read once, not 2^16 times", () =>
+    withHome({
+      ".ssh/config": "Include config\nInclude config\nHost once\n"
+    }, (home) =>
+      Effect.gen(function*() {
+        const started = Date.now()
+        assert.deepStrictEqual(yield* aliases(home), ["once"])
+        assert.isBelow(Date.now() - started, 1000)
+      })))
+
   it.effect("an Include that loops stops instead of hanging", () =>
     withHome({
       ".ssh/config": "Include config\nHost once\n"

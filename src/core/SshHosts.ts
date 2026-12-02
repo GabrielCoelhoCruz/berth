@@ -13,8 +13,8 @@ const MAX_DEPTH = 16
 const GLOB = /[*?[]/
 
 // An alias that ssh gets as one plain argument: no pattern (* ? !), no quote or
-// space, and no leading "-", which ssh would read as an option.
-const SAFE_ALIAS = /^[A-Za-z0-9_.@:+][A-Za-z0-9_.@:+-]*$/
+// space, no leading "-" (an option), and no "@" (ssh reads user@host).
+const SAFE_ALIAS = /^[A-Za-z0-9_.:+][A-Za-z0-9_.:+-]*$/
 
 // The files an Include argument names. A glob gives its matches in sorted
 // order, as OpenSSH reads them. The fixed part of the path is not scanned, so
@@ -26,7 +26,7 @@ const filesFor = (pattern: string): Array<string> => {
   const base = parts.slice(0, firstGlob).join("/") || "/"
   try {
     const glob = new Bun.Glob(parts.slice(firstGlob).join("/"))
-    return [...glob.scanSync({ cwd: base, absolute: true, onlyFiles: true })].sort()
+    return [...glob.scanSync({ cwd: base, absolute: true, onlyFiles: true, followSymlinks: true })].sort()
   } catch {
     // The fixed part does not exist.
     return []
@@ -47,18 +47,28 @@ export const readHostAliases = (options: { readonly home: string }) =>
         ? arg
         : path.join(sshDir, arg)
     const aliases: Array<string> = []
+    // A file that two Includes name is read once, so a loop cannot multiply the reads.
+    const read = new Set<string>()
 
     const readFile = (file: string, depth: number): Effect.Effect<void> =>
       Effect.gen(function*() {
-        if (depth > MAX_DEPTH) return
+        if (depth > MAX_DEPTH || read.has(file)) return
+        read.add(file)
         const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""))
+        // ssh applies an Include inside a Host or Match block only to the hosts
+        // that block matches. Follow it only where it applies to every host:
+        // outside a block, under `Host *`, or under `Match all`.
+        let everyHost = true
         for (const raw of text.split(/\r?\n/)) {
           const line = parseConfigLine(raw)
           if (line?.keyword === "host") {
+            everyHost = line.args.includes("*")
             for (const alias of line.args) {
               if (SAFE_ALIAS.test(alias) && !alias.startsWith("berth-") && !aliases.includes(alias)) aliases.push(alias)
             }
-          } else if (line?.keyword === "include") {
+          } else if (line?.keyword === "match") {
+            everyHost = line.args.length === 1 && line.args[0]!.toLowerCase() === "all"
+          } else if (line?.keyword === "include" && everyHost) {
             for (const arg of line.args) {
               for (const included of filesFor(resolve(arg))) yield* readFile(included, depth + 1)
             }

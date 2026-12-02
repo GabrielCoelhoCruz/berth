@@ -20,14 +20,18 @@ export const includeLineFor = (dir: string, home: string): string => {
 }
 
 // One ssh config line: `Keyword args` or `Keyword=args`, the keyword in lower
-// case, the arguments split into words or "quoted words". Null for a blank
-// line or a comment.
+// case, the arguments split into words, "quoted" or 'quoted'. A word that
+// starts with # starts a comment, as in OpenSSH. Null for a blank line or a comment.
 export const parseConfigLine = (raw: string): { readonly keyword: string; readonly args: Array<string> } | null => {
   const line = raw.trim()
   if (line === "" || line.startsWith("#")) return null
   const match = /^(\S+?)(?:\s*=\s*|\s+)(.*)$/.exec(line)
   if (match === null) return { keyword: line.toLowerCase(), args: [] }
-  const args = [...match[2]!.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]!)
+  const args: Array<string> = []
+  for (const word of match[2]!.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+    if (word[3]?.startsWith("#")) break
+    args.push(word[1] ?? word[2] ?? word[3]!)
+  }
   return { keyword: match[1]!.toLowerCase(), args }
 }
 

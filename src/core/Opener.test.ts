@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { assert, describe, it } from "@effect/vitest"
@@ -307,12 +307,14 @@ describe("child environment", () => {
       )
       const proc = Bun.spawn(["bun", script], {
         cwd: new URL("../..", import.meta.url).pathname,
-        env: { ...process.env, BOAT_API_KEY: "not-for-apps" },
+        // Only what bun needs: the child writes its environment to a file.
+        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? dir, BOAT_API_KEY: "not-for-apps" },
         stdout: "ignore",
         stderr: "ignore"
       })
       assert.strictEqual(yield* Effect.promise(() => proc.exited), 0)
       const env = readFileSync(out, "utf8")
+      rmSync(dir, { recursive: true })
       assert.notInclude(env, "not-for-apps")
       assert.include(env, "PATH=")
     }))

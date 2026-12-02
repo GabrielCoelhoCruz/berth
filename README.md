@@ -8,18 +8,19 @@ Status: early (v0.1). Tested by hand on macOS. On Linux, the tests and the binar
 
 ## Install
 
-Download the binary for your computer from [Releases](../../releases) (`berth-macos-arm64`, `berth-linux-x64`, `berth-linux-arm64`), then:
+Each [release](../../releases) has one binary per computer: `berth-macos-arm64`, `berth-linux-x64` and `berth-linux-arm64`. With the GitHub CLI, for an Apple silicon Mac:
 
 ```sh
+gh release download --repo GabrielCoelhoCruz/berth --pattern berth-macos-arm64
 chmod +x berth-macos-arm64 && mv berth-macos-arm64 /usr/local/bin/berth
 berth                             # the panel, with the hosts in ~/.ssh/config
 ```
 
-On an Intel Mac, run from source (below).
+The binary is not notarized. If you download it with a browser, macOS blocks it; run `xattr -d com.apple.quarantine berth-macos-arm64` first. The Linux binaries need glibc (not Alpine). On an Intel Mac, run from source (below).
 
 ## Run from source
 
-You need [Bun](https://bun.sh) 1.3.14 or newer.
+You need [Bun](https://bun.sh) 1.4.5 or newer.
 
 ```sh
 bun install
@@ -45,11 +46,11 @@ op run --env-file=.env.op -- bun run berth
 
 | Provider | Turn it on | Wake and stop | How ssh connects |
 |---|---|---|---|
-| ssh hosts | On by default. `BERTH_SSH_HOSTS=false` turns it off. | No | `ssh -F ~/.ssh/config <alias>`: your config as it is, with its keys and jump hosts. |
+| ssh hosts | On by default. `BERTH_SSH_HOSTS=false` turns it off. | No | `ssh <alias>`: your config as it is, with its keys and jump hosts. |
 | [boat](https://boat.dev) | `BOAT_API_KEY` | Yes | berth sends your public key, writes a config and pins the host key (see Settings). |
 | fake | `BERTH_FAKE=1` | Yes | Demo machines, for a first look. |
 
-The ssh hosts are the concrete `Host` aliases in `~/.ssh/config` and the files it includes. berth skips patterns (`*`, `?`, `!`) and its own `berth-*` aliases. It reads the file again on each refresh, so a new `Host` shows with no restart. berth does not know if a host is up: the row says `ssh host`. With `-F`, ssh skips the system file `/etc/ssh/ssh_config`.
+The ssh hosts are the concrete `Host` aliases in `~/.ssh/config` and the files it includes. berth skips patterns (`*`, `?`, `!`) and its own `berth-*` aliases. It reads the file again on each refresh, so a new `Host` shows with no restart. berth does not know if a host is up: the row says `ssh host`. berth skips a `user@host` alias (ssh reads it as a user and another host), and follows an `Include` only where ssh applies it to every host: outside a block, under `Host *` or under `Match all`.
 
 berth starts `ssh` and your apps without the provider keys in their environment.
 
@@ -57,7 +58,7 @@ berth starts `ssh` and your apps without the provider keys in their environment.
 
 ![The browser panel: four machines with Wake, Stop and Open buttons](docs/web.png)
 
-`berth web` serves the same panel on `http://127.0.0.1:4519` (`--port` to change it) and opens it in your browser (`--no-open` only prints the URL). The page runs the same update as the terminal panel; the server runs the same Commands, so the provider keys never reach the browser.
+`berth web` serves the same panel on `http://127.0.0.1:4519` (`--port` to change it) and opens it in your browser on macOS (`--no-open` only prints the URL). On Linux it prints the URL; open it yourself. The page runs the same update as the terminal panel; the server runs the same Commands, so the provider keys never reach the browser.
 
 In the browser, `g` and the row's app button open the machine in the chosen app (see Apps): a browser has no terminal to hand to `ssh`. The "Open in" buttons choose the app. Enter is left to the focused button.
 
@@ -76,11 +77,11 @@ The URL ends with `#t=<token>`. Every API request needs that token, and the serv
 
 T3 Code reads only `~/.ssh/config`. Your ssh hosts are already there. For sandboxes, run `berth setup ssh` once: it adds two lines to the top of that file (a comment and `Include ~/.ssh/berth/berth-*.conf`). Delete them to undo. With that line, plain `ssh berth-boat-<id>` also works. berth does not change `~/.ssh/config` in any other way.
 
-To add any other app, write `~/.config/berth/apps.json` (`BERTH_APPS_FILE` to change the path). `argv[0]` is an absolute path. berth fills `{ssh}`, `{config}`, `{alias}` and `{command}` (the full shell-quoted ssh command) in each argument, with no shell in between:
+To add any other app, write `~/.config/berth/apps.json` (`BERTH_APPS_FILE` to change the path). `argv[0]` is an absolute path. berth fills `{ssh}`, `{alias}` and `{command}` (the full shell-quoted ssh command) in each argument, with no shell in between. An argument that is exactly `{target}` becomes the ssh arguments: `-F <config> <alias>` for a sandbox, `<alias>` for an ssh host.
 
 ```json
 { "apps": [
-  { "id": "wezterm", "label": "WezTerm", "argv": ["/usr/bin/open", "-na", "WezTerm", "--args", "start", "--", "{ssh}", "-F", "{config}", "{alias}"] }
+  { "id": "wezterm", "label": "WezTerm", "argv": ["/usr/bin/open", "-na", "WezTerm", "--args", "start", "--", "{ssh}", "{target}"] }
 ] }
 ```
 

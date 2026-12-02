@@ -103,15 +103,24 @@ export class SshConfig extends Context.Service<SshConfig, {
             if (!exists) {
               yield* fs.makeDirectory(options.dir, { recursive: true, mode: 0o700 }).pipe(io(`cannot create ${options.dir}`))
             }
-            const info = yield* fs.stat(options.dir).pipe(io(`cannot read ${options.dir}`))
-            const notMine = Option.isSome(info.uid) && info.uid.value !== process.getuid?.()
-            const problem = notMine
-              ? `${options.dir} belongs to another user`
-              : (info.mode & 0o022) !== 0
-              ? `other users can write to ${options.dir}; run chmod 700 on it`
-              : null
-            if (problem !== null) {
-              return yield* Effect.fail(new SshSetupFailed({ ref, detail: `${problem}, or set BERTH_SSH_DIR to a private directory` }))
+            // Each directory above it must also be safe, as OpenSSH checks: owned
+            // by you or root, and writable by nobody else unless it is sticky (/tmp).
+            const uid = process.getuid?.()
+            const problemWith = (dir: string, isTarget: boolean) =>
+              Effect.map(fs.stat(dir).pipe(io(`cannot read ${dir}`)), (info) => {
+                const owner = Option.getOrUndefined(info.uid)
+                const sticky = (info.mode & 0o1000) !== 0
+                if (owner !== undefined && owner !== uid && (isTarget || owner !== 0)) return `${dir} belongs to another user`
+                if ((info.mode & 0o022) !== 0 && (isTarget || !sticky)) return `other users can write to ${dir}; run chmod 700 on it`
+                return null
+              })
+            const real = yield* fs.realPath(options.dir).pipe(io(`cannot follow ${options.dir}`))
+            for (let dir = real, isTarget = true;; dir = path.dirname(dir), isTarget = false) {
+              const problem = yield* problemWith(dir, isTarget)
+              if (problem !== null) {
+                return yield* Effect.fail(new SshSetupFailed({ ref, detail: `${problem}, or set BERTH_SSH_DIR to a private directory` }))
+              }
+              if (path.dirname(dir) === dir) break
             }
             // Write each file under a temporary name, then rename it, so ssh never reads half a file.
             const writePrivate = (file: string, text: string) => {
