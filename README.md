@@ -2,9 +2,11 @@
 
 One panel for your dev machines: the hosts in your `~/.ssh/config` and your cloud sandboxes. Pick a machine and press Enter: berth wakes it if needed and opens `ssh` right here. When you leave `ssh`, you are back in the panel. Or press `g` to open it in Ghostty, Terminal, T3 Code or any app.
 
+berth is also a learning project: a real app built with [Effect](https://effect.website) v4 and Effect UI, where one panel runs in the terminal and in the browser. See [How it is built](#how-it-is-built).
+
 ![berth in a terminal: a list of machines, ssh into one and back, wake another](docs/demo.gif)
 
-Status: early (v0.1). Tested by hand on macOS. On Linux, the tests and the binary build pass in CI, but nobody has used it by hand yet. The apps that `g` opens are macOS only; on Linux, add your terminal with `apps.json` (see Apps).
+Status: early (v0.1). Tested by hand on macOS. On Linux, the tests and the binary build pass in CI, but nobody has used it by hand yet. The boat provider is tested only against a fake API, not the real boat service. The apps that `g` opens are macOS only; on Linux, add your terminal with `apps.json` (see Apps).
 
 ## Install
 
@@ -47,7 +49,7 @@ op run --env-file=.env.op -- bun run berth
 | Provider | Turn it on | Wake and stop | How ssh connects |
 |---|---|---|---|
 | ssh hosts | On by default. `BERTH_SSH_HOSTS=false` turns it off. | No | `ssh <alias>`: your config as it is, with its keys and jump hosts. |
-| [boat](https://boat.dev) | `BOAT_API_KEY` | Yes | berth sends your public key, writes a config and pins the host key (see Settings). |
+| [boat](https://boat.dev) (not tested against the real API yet) | `BOAT_API_KEY` | Yes | berth sends your public key, writes a config and pins the host key (see Settings). |
 | fake | `BERTH_FAKE=1` | Yes | Demo machines, for a first look. |
 
 The ssh hosts are the concrete `Host` aliases in `~/.ssh/config` and the files it includes. berth skips patterns (`*`, `?`, `!`) and its own `berth-*` aliases. It reads the file again on each refresh, so a new `Host` shows with no restart. berth does not know if a host is up: the row says `ssh host`. berth skips a `user@host` alias (ssh reads it as a user and another host), and follows an `Include` only where ssh applies it to every host: outside a block, under `Host *` or under `Match all`.
@@ -140,7 +142,7 @@ berth is a learning project for [Effect](https://effect.website) v4 and [Effect 
 
 ```sh
 bun run check   # tsc
-bun run test    # vitest under Bun (story, layer and real-frame tests)
+bun run test    # vitest under Bun (story, layer and real-frame tests); not `bun test`, which is a different runner
 bun scripts/build.ts   # one binary for this computer, in dist/
 ```
 
