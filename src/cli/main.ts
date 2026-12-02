@@ -2,7 +2,7 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun"
 import { Console, Effect, Layer } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
-import { describeFailure, MachineNotFound } from "#domain/errors"
+import { describeFailure } from "#domain/errors"
 import type { Machine } from "#domain/Machine"
 import { Sandboxes } from "#core/Sandboxes"
 import { Apps } from "#core/Opener"
@@ -55,7 +55,10 @@ const open = Command.make(
       snapshot.machines.find((m) => m.name === machine)
     if (found === undefined) {
       for (const failure of snapshot.failures) yield* Console.error(`! ${failure.message}`)
-      return yield* Effect.fail(new MachineNotFound({ ref: { provider: "boat", id: machine } }))
+      yield* Console.error(`${machine}: no machine has this id or name; \`berth list\` shows them`)
+      return yield* Effect.sync(() => {
+        process.exitCode = 1
+      })
     }
     // A launch that cannot work must not wake the machine.
     const opener = where === "here" ? null : yield* (yield* Apps).find(found.ref, where)

@@ -34,7 +34,7 @@ const setup = (options: { readonly checkFails?: boolean; readonly transition?: s
       Layer.provide(Layer.mergeAll(
         Providers.layerFrom([fake]),
         Layer.succeed(SshConfig)({
-          publicKey: Effect.succeed("ssh-ed25519 PUB"),
+          publicKey: () => Effect.succeed("ssh-ed25519 PUB"),
           write: (ref) =>
             Effect.sync(() => (prepared.push(ref.id), { alias: `berth-fake-${ref.id}`, configFile: `/tmp/${ref.id}.conf` }))
         })

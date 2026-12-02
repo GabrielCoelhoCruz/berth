@@ -28,7 +28,7 @@ const brokenBoat: ProviderShape = {
 const recordingSsh = () => {
   const written: Array<string> = []
   const layer = Layer.succeed(SshConfig)({
-    publicKey: Effect.succeed("ssh-ed25519 PUB"),
+    publicKey: () => Effect.succeed("ssh-ed25519 PUB"),
     write: (ref) => {
       written.push(ref.id)
       return Effect.succeed({ alias: `berth-${ref.provider}-${ref.id}`, configFile: `/tmp/${ref.id}.conf` })
@@ -203,7 +203,7 @@ describe("Sandboxes.prepareSsh", () => {
       }
       const written: Array<string> = []
       const noKey = Layer.succeed(SshConfig)({
-        publicKey: Effect.die("must not read the key"),
+        publicKey: () => Effect.die("must not read the key"),
         write: (ref) => Effect.sync(() => (written.push(ref.id), { alias: "x", configFile: "x" }))
       })
       const layer = Sandboxes.layer({ pollEvery: "1 second", waitAtMost: "30 seconds" }).pipe(

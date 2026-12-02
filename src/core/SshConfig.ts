@@ -41,7 +41,8 @@ const SAFE_KEY = /^[A-Za-z0-9@.+/=_ -]{16,8192}$/
 const SAFE_PATH = /^[^"\u0000-\u001f]+$/
 
 export class SshConfig extends Context.Service<SshConfig, {
-  readonly publicKey: Effect.Effect<string, SshSetupFailed>
+  // The public key berth sends to a provider for this machine.
+  readonly publicKey: (ref: MachineRef) => Effect.Effect<string, SshSetupFailed>
   readonly write: (ref: MachineRef, access: SshAccess) => Effect.Effect<SshTarget, SshSetupFailed>
 }>()("berth/SshConfig") {
   static readonly layer = (paths: { readonly dir: string; readonly identityFile: string }) =>
@@ -54,15 +55,16 @@ export class SshConfig extends Context.Service<SshConfig, {
         // so every path in the config is absolute.
         const options = { dir: path.resolve(paths.dir), identityFile: path.resolve(paths.identityFile) }
 
-        const publicKey = fs.readFileString(`${options.identityFile}.pub`).pipe(
-          Effect.map((text) => text.trim()),
-          Effect.mapError(() =>
-            new SshSetupFailed({
-              ref: { provider: "fake", id: "-" },
-              detail: `no public key at ${options.identityFile}.pub`
-            })
+        const publicKey = (ref: MachineRef) =>
+          fs.readFileString(`${options.identityFile}.pub`).pipe(
+            Effect.map((text) => text.trim()),
+            Effect.mapError(() =>
+              new SshSetupFailed({
+                ref,
+                detail: `no public key at ${options.identityFile}.pub; set BERTH_SSH_KEY, or make one with ssh-keygen -t ed25519`
+              })
+            )
           )
-        )
 
         const write = (ref: MachineRef, access: SshAccess) =>
           Effect.gen(function*() {

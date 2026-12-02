@@ -132,7 +132,7 @@ export class Sandboxes extends Context.Service<Sandboxes, {
             } else if (!isOn(machine)) {
               yield* act(ref, "resume")
             }
-            const publicKey = yield* ssh.publicKey
+            const publicKey = yield* ssh.publicKey(ref)
             const access = yield* provider.ssh.access(ref.id, publicKey)
             return yield* ssh.write(ref, access)
           }).pipe(Effect.withSpan("Sandboxes.prepareSsh", { attributes: { ref: `${ref.provider}:${ref.id}` } }))

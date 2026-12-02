@@ -46,7 +46,7 @@ describe("SshConfig", () => {
   it.effect("reads the public key next to the identity file", () =>
     Effect.gen(function*() {
       const { layer } = yield* tempLayer
-      const key = yield* SshConfig.use((ssh) => ssh.publicKey).pipe(Effect.provide(layer))
+      const key = yield* SshConfig.use((ssh) => ssh.publicKey({ provider: "boat", id: "bx_aaaaaaaa" })).pipe(Effect.provide(layer))
       assert.strictEqual(key, "ssh-ed25519 PUBKEY me@mac")
     }).pipe(Effect.scoped, Effect.provide(platform)))
 
@@ -54,11 +54,14 @@ describe("SshConfig", () => {
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
       const dir = yield* fs.makeTempDirectoryScoped()
-      const error = yield* SshConfig.use((ssh) => ssh.publicKey).pipe(
+      const error = yield* SshConfig.use((ssh) => ssh.publicKey({ provider: "boat", id: "bx_aaaaaaaa" })).pipe(
         Effect.provide(SshConfig.layer({ dir: `${dir}/berth`, identityFile: `${dir}/missing` })),
         Effect.flip
       )
       assert.strictEqual(error._tag, "SshSetupFailed")
+      // The error names the machine, and says how to fix it.
+      assert.deepStrictEqual(error.ref, { provider: "boat", id: "bx_aaaaaaaa" })
+      assert.include(error.detail, "BERTH_SSH_KEY")
     }).pipe(Effect.scoped, Effect.provide(platform)))
 
   it.effect("writes the config and known_hosts, private to the user", () =>

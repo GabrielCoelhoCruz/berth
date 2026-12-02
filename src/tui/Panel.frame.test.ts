@@ -27,7 +27,7 @@ const layers = (opened: Array<string>) =>
       Layer.provide(Layer.mergeAll(
         Providers.layerFrom([fake]),
         Layer.succeed(SshConfig)({
-          publicKey: Effect.succeed("ssh-ed25519 PUB"),
+          publicKey: () => Effect.succeed("ssh-ed25519 PUB"),
           write: (ref) => Effect.succeed({ alias: `berth-fake-${ref.id}`, configFile: `/tmp/${ref.id}.conf` })
         })
       ))

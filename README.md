@@ -2,11 +2,22 @@
 
 One panel for your dev machines: the hosts in your `~/.ssh/config` and your cloud sandboxes. Pick a machine and press Enter: berth wakes it if needed and opens `ssh` right here. When you leave `ssh`, you are back in the panel. Or press `g` to open it in Ghostty, Terminal, T3 Code or any app.
 
-Built with [Effect](https://effect.website) v4 and [Effect UI](https://github.com/Effect-TS/ui) (terminal host, OpenTUI).
+![berth in a terminal: a list of machines, ssh into one and back, wake another](docs/demo.gif)
 
-Status: early (v0.1).
+Status: early (v0.1). Tested by hand on macOS. On Linux, the tests and the binary build pass in CI, but nobody has used it by hand yet. The apps that `g` opens are macOS only; on Linux, add your terminal with `apps.json` (see Apps).
 
-## Run
+## Install
+
+Download the binary for your computer from [Releases](../../releases) (`berth-macos-arm64`, `berth-linux-x64`, `berth-linux-arm64`), then:
+
+```sh
+chmod +x berth-macos-arm64 && mv berth-macos-arm64 /usr/local/bin/berth
+berth                             # the panel, with the hosts in ~/.ssh/config
+```
+
+On an Intel Mac, run from source (below).
+
+## Run from source
 
 You need [Bun](https://bun.sh) 1.3.14 or newer.
 
@@ -44,6 +55,8 @@ berth starts `ssh` and your apps without the provider keys in their environment.
 
 ## Browser panel
 
+![The browser panel: four machines with Wake, Stop and Open buttons](docs/web.png)
+
 `berth web` serves the same panel on `http://127.0.0.1:4519` (`--port` to change it) and opens it in your browser (`--no-open` only prints the URL). The page runs the same update as the terminal panel; the server runs the same Commands, so the provider keys never reach the browser.
 
 In the browser, `g` and the row's app button open the machine in the chosen app (see Apps): a browser has no terminal to hand to `ssh`. The "Open in" buttons choose the app. Enter is left to the focused button.
@@ -71,7 +84,7 @@ To add any other app, write `~/.config/berth/apps.json` (`BERTH_APPS_FILE` to ch
 ] }
 ```
 
-This example is not tested (WezTerm is not installed here). `berth apps` shows each entry that berth cannot use, with the reason. An app whose command still runs after 3 s (a terminal in the foreground) counts as opened.
+This example is not tested yet. `berth apps` shows each entry that berth cannot use, with the reason. An app whose command still runs after 3 s (a terminal in the foreground) counts as opened.
 
 ## Keys
 
@@ -113,11 +126,21 @@ src/web      The browser component, its HTTP Command layers, and the `berth web`
 src/cli      Entry: `berth`, `list`, `open`, `apps`, `setup ssh`, `web`
 ```
 
+## How it is built
+
+berth is a learning project for [Effect](https://effect.website) v4 and [Effect UI](https://github.com/Effect-TS/ui).
+
+- One panel update (`src/panel/Panel.ts`) drives two hosts: the terminal panel (OpenTUI) and the browser panel (DOM). The update is pure: it returns the next model and the Commands to run.
+- Each Command (wake, stop, open, list) is an Effect layer (`src/app/commands.ts`), so the tests run the real update with fake layers.
+- Providers are one interface (`src/core/Provider.ts`). Typed errors (`src/domain/errors.ts`) become one readable line in both panels and the CLI.
+- Waiting for a machine is `Effect.retry` and `Effect.repeat` with a `Schedule` (`src/core/Sandboxes.ts`).
+
 ## Develop
 
 ```sh
 bun run check   # tsc
 bun run test    # vitest under Bun (story, layer and real-frame tests)
+bun scripts/build.ts   # one binary for this computer, in dist/
 ```
 
 Effect UI is not on npm yet. The two `@effect/ui*` packages come from the pinned snapshot `2f268dc` in `vendor/` (see [vendor/README.md](vendor/README.md)), with `effect` 4.1.7.
