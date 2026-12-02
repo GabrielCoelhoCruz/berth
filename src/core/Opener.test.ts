@@ -289,6 +289,22 @@ describe("command opener (apps.json)", () => {
     }))
 })
 
+describe("detached apps", () => {
+  it.live("an app that writes to stderr after berth detached keeps running (no broken pipe)", () =>
+    Effect.gen(function*() {
+      const dir = mkdtempSync(join(tmpdir(), "berth-detach-"))
+      const app = join(dir, "app")
+      writeFileSync(app, `#!/bin/sh\nsleep 0.6\necho warning >&2 && echo ok > "${dir}/ok"\n`)
+      chmodSync(app, 0o755)
+      const opener = makeCommandOpener({ id: "app", label: "App", argv: [app] }, { findSsh: () => "/usr/bin/ssh", grace: "200 millis" })
+      yield* opener.open(ref, target)
+      yield* Effect.sleep("1500 millis")
+      const ok = existsSync(join(dir, "ok"))
+      rmSync(dir, { recursive: true })
+      assert.isTrue(ok)
+    }))
+})
+
 describe("child environment", () => {
   it.live("an app from apps.json does not get the provider key berth started with", () =>
     Effect.gen(function*() {

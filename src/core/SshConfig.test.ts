@@ -183,6 +183,20 @@ describe("SshConfig", () => {
       assert.include(error.detail, "is not a directory")
     }).pipe(Effect.scoped, Effect.provide(platform)))
 
+  it.effect("refuses % and $ in a path: ssh expands them even inside quotes", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      yield* fs.writeFileString(`${dir}/id_test.pub`, "ssh-ed25519 PUBKEY me@mac\n")
+      for (const paths of [{ dir: `${dir}/a%h`, identityFile: `${dir}/id_test` }, { dir: `${dir}/berth`, identityFile: `${dir}/$HOME` }]) {
+        const error = yield* SshConfig.use((ssh) => ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, access)).pipe(
+          Effect.provide(SshConfig.layer(paths)),
+          Effect.flip
+        )
+        assert.strictEqual(error._tag, "SshSetupFailed")
+      }
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
   it.effect("refuses a path with a quote, which ssh cannot parse", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem

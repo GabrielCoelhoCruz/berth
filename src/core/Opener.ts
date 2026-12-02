@@ -1,8 +1,9 @@
 // The apps that can open an ssh session to a machine: terminals (a new window
 // runs ssh) and T3 Code (it connects to an SSH host by itself). berth lists the
 // ones installed here; apps.json adds any other app as a command.
-import { accessSync, constants, existsSync, readdirSync, statSync } from "node:fs"
-import { homedir } from "node:os"
+import { randomBytes } from "node:crypto"
+import { accessSync, constants, existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { Context, Duration, Effect, Option, Schema } from "effect"
 import type { AppInfo } from "#domain/App"
@@ -79,6 +80,11 @@ type Wait = { readonly wait: Duration.Input } | { readonly grace: Duration.Input
 // Starts a launcher and waits for it. An interrupt (Esc) kills a launcher that
 // is still running; a window macOS already accepted may still appear, and the
 // panel says so.
+//
+// stderr goes to a private temporary file, not a pipe: an app that keeps running
+// after berth lets go of it can still write to it (a closed pipe would kill it
+// with EPIPE), and nothing open keeps Bun running. The file is removed at the
+// end; a detached app keeps writing to its own handle.
 const launch = (
   fail: (detail: string) => OpenFailed,
   argv: ReadonlyArray<string>,
@@ -87,42 +93,26 @@ const launch = (
   Effect.suspend(() => {
     // A detached app keeps running after berth is done with it.
     let detached = false
+    const stderrFile = join(tmpdir(), `berth-launch-${process.pid}-${randomBytes(6).toString("hex")}.log`)
     return Effect.acquireUseRelease(
       Effect.try({
-        try: () =>
-          Bun.spawn([...argv], {
+        try: () => {
+          // wx: never reuse or follow a file that is already there.
+          writeFileSync(stderrFile, "", { mode: 0o600, flag: "wx" })
+          return Bun.spawn([...argv], {
             stdin: options.stdin === undefined ? "ignore" : new Blob([options.stdin]),
             env: childEnv(),
             stdout: "ignore",
-            stderr: "pipe"
-          }),
+            stderr: Bun.file(stderrFile)
+          })
+        },
         catch: (cause) => fail(`cannot start ${argv[0]}: ${String(cause)}`)
       }),
       (proc) =>
         Effect.gen(function*() {
-          // Read stderr with a reader berth can cancel: an open read keeps Bun
-          // running, and a detached app may never close its stderr.
-          const reader = proc.stderr.getReader()
-          const chunks: Array<Uint8Array> = []
-          let size = 0
-          const drained = (async () => {
-            try {
-              for (;;) {
-                const { value, done } = await reader.read()
-                if (done) return
-                // Keep the start of the message; a noisy launcher cannot fill memory.
-                if (size < STDERR_LIMIT) chunks.push(value)
-                size += value.length
-              }
-            } catch {
-              // Cancelled.
-            }
-          })()
-          const stopReading = Effect.sync(() => void reader.cancel().catch(() => {}))
           const limit = "grace" in options ? options.grace : options.wait
           const exited = yield* Effect.promise(() => proc.exited).pipe(Effect.timeoutOption(limit))
           if (Option.isNone(exited)) {
-            yield* stopReading
             if ("grace" in options) {
               detached = true
               proc.unref()
@@ -132,11 +122,9 @@ const launch = (
               `macOS did not answer in ${Duration.format(Duration.fromInputUnsafe(limit))}; it may be asking for permission in a dialog`
             ))
           }
-          // A child of the launcher can keep stderr open, so the read has its own limit.
-          yield* Effect.promise(() => drained).pipe(Effect.timeoutOption("1 second"))
-          yield* stopReading
           if (exited.value === 0) return
-          const text = Buffer.concat(chunks).subarray(0, STDERR_LIMIT).toString("utf8").trim()
+          // The start of the message; a noisy launcher cannot fill memory.
+          const text = (yield* Effect.promise(() => Bun.file(stderrFile).slice(0, STDERR_LIMIT).text())).trim()
           if (text.includes(NOT_AUTHORIZED)) {
             return yield* Effect.fail(fail(
               "macOS does not let the app that runs berth control it; allow it in System Settings > Privacy & Security > Automation"
@@ -147,6 +135,7 @@ const launch = (
       (proc) =>
         Effect.sync(() => {
           if (!detached && proc.exitCode === null) proc.kill()
+          rmSync(stderrFile, { force: true })
         })
     )
   })

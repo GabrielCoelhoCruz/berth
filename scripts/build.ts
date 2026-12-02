@@ -15,7 +15,8 @@ const client = await Bun.build({
   entrypoints: [`${root}src/web/main.ts`],
   target: "browser",
   format: "esm",
-  minify: true
+  minify: true,
+  metafile: true
 })
 if (!client.success || client.outputs[0] === undefined) fail("the browser panel", client.logs)
 const clientJs = await client.outputs[0]!.text()
@@ -40,9 +41,11 @@ const cli = await Bun.build({
 if (!cli.success) fail("berth", cli.logs)
 
 // The license text of each package inside the binary, as their licenses ask.
+// The CLI bundle includes the browser panel only as text, so both bundles count.
+// A package path is the part after the last node_modules/.
 const packages = new Set<string>()
-for (const input of Object.keys(cli.metafile?.inputs ?? {})) {
-  const match = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input)
+for (const input of [...Object.keys(cli.metafile?.inputs ?? {}), ...Object.keys(client.metafile?.inputs ?? {})]) {
+  const match = /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input)
   if (match !== null) packages.add(match[1]!)
 }
 const notices: Array<string> = [
@@ -55,9 +58,14 @@ const notices: Array<string> = [
 ]
 for (const name of [...packages].sort()) {
   const dir = `${root}node_modules/${name}`
-  const file = [...new Bun.Glob("{LICENSE,LICENCE,license,licence}*").scanSync({ cwd: dir })][0]
-  if (file === undefined) fail(`the license of ${name}`, ["no LICENSE file"])
-  notices.push(`=== ${name} ===`, "", (await Bun.file(`${dir}/${file}`).text()).trim(), "")
+  // Every license, notice and source-offer file: a native package can hold many
+  // (OpenTUI's has one per library it links, and FFmpeg's source offer).
+  const files = [...new Bun.Glob("{LICENSE,LICENCE,license,licence,COPYING,NOTICE,AUTHORS,PATENTS}*").scanSync({ cwd: dir })]
+  files.push(...new Bun.Glob("*-SOURCE.md").scanSync({ cwd: dir }))
+  if (files.length === 0) fail(`the license of ${name}`, ["no LICENSE file"])
+  for (const file of files.sort()) {
+    notices.push(`=== ${name}: ${file} ===`, "", (await Bun.file(`${dir}/${file}`).text()).trim(), "")
+  }
 }
 await Bun.write(`${root}dist/THIRD_PARTY_LICENSES-${os}-${arch}.txt`, notices.join("\n"))
 console.log(outfile)

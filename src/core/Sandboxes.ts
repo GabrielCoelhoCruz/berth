@@ -127,6 +127,8 @@ export class Sandboxes extends Context.Service<Sandboxes, {
             if (provider.ssh.kind === "user-config") {
               return { alias: ref.id, configFile: null } satisfies SshTarget
             }
+            // Read the key first: a key that is missing must not wake the machine.
+            const publicKey = yield* ssh.publicKey(ref)
             if (machine.status === "starting") {
               yield* waitFor(provider, ref, "resume")
             } else if (machine.status === "stopping") {
@@ -135,7 +137,6 @@ export class Sandboxes extends Context.Service<Sandboxes, {
             } else if (!isOn(machine)) {
               yield* act(ref, "resume")
             }
-            const publicKey = yield* ssh.publicKey(ref)
             const access = yield* provider.ssh.access(ref.id, publicKey)
             return yield* ssh.write(ref, access)
           }).pipe(Effect.withSpan("Sandboxes.prepareSsh", { attributes: { ref: `${ref.provider}:${ref.id}` } }))

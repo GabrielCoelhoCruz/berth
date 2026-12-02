@@ -1,7 +1,8 @@
 // `berth setup ssh`: one Include line in ~/.ssh/config, so apps that read only
 // that file (T3 Code, VS Code, plain `ssh`) can see the hosts berth writes.
-import { Context, Effect, FileSystem, Layer, Path } from "effect"
+import { Context, Effect, FileSystem, Layer, Option, Path } from "effect"
 import { SshIncludeFailed } from "#domain/errors"
+import { checkPrivateDir } from "./PrivateDir.ts"
 
 // Only berth's own files (SshConfig names them berth-<provider>-<id>.conf), so
 // another .conf in the directory cannot change one of your aliases.
@@ -89,6 +90,20 @@ export class SshInclude extends Context.Service<SshInclude, {
         const install = Effect.gen(function*() {
           if (UNSAFE_DIR.test(dir)) {
             return yield* Effect.fail(new SshIncludeFailed({ file: configFile, detail: `BERTH_SSH_DIR ${JSON.stringify(dir)} has a character ssh config cannot hold` }))
+          }
+          // Another user who can write to the directory could drop a berth-*.conf there.
+          const checked = yield* checkPrivateDir(dir).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+            fail(`cannot read ${dir}`)
+          )
+          if (checked._tag === "Unsafe") {
+            return yield* Effect.fail(new SshIncludeFailed({ file: configFile, detail: `${checked.problem}, or set BERTH_SSH_DIR to a private directory` }))
+          }
+          // A dotfiles symlink to a file that is not there yet: berth must not replace the link.
+          const link = yield* fs.lstat(configFile).pipe(Effect.option)
+          if (Option.isSome(link) && link.value.type === "SymbolicLink" && !(yield* fs.exists(configFile).pipe(fail("cannot read it")))) {
+            return yield* Effect.fail(new SshIncludeFailed({ file: configFile, detail: "it is a symlink to a missing file; create that file first" }))
           }
           const text = yield* read
           if (hasInclude(text, dir, home)) return "already" as const

@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
-import { ProviderAuthFailed, ProviderUnavailable, RateLimited } from "#domain/errors"
+import { ProviderAuthFailed, ProviderUnavailable, RateLimited, SshSetupFailed } from "#domain/errors"
 import type { Machine } from "#domain/Machine"
 import { makeFakeProvider } from "./FakeProvider.ts"
 import type { ProviderShape } from "./Provider.ts"
@@ -200,6 +200,21 @@ describe("Sandboxes.prepareSsh", () => {
       assert.strictEqual(target.alias, "berth-fake-f1")
       assert.deepStrictEqual(ssh.written, ["f1"])
       assert.deepStrictEqual(fake.calls, ["act:f1:resume", "sshAccess:f1:ssh-ed25519 PUB"])
+    }))
+
+  it.effect("no public key: fails before it wakes the machine", () =>
+    Effect.gen(function*() {
+      const fake = yield* makeFakeProvider([machine("f1", "stopped")])
+      const noKey = Layer.succeed(SshConfig)({
+        publicKey: (ref) => Effect.fail(new SshSetupFailed({ ref, detail: "no public key" })),
+        write: () => Effect.die("must not write")
+      })
+      const layer = Sandboxes.layer({ pollEvery: "1 second", waitAtMost: "30 seconds" }).pipe(
+        Layer.provide(Layer.mergeAll(Providers.layerFrom([fake]), noKey))
+      )
+      const error = yield* Effect.flip(Sandboxes.use((s) => s.prepareSsh({ provider: "fake", id: "f1" })).pipe(Effect.provide(layer)))
+      assert.strictEqual(error._tag, "SshSetupFailed")
+      assert.deepStrictEqual(fake.calls, [])
     }))
 
   it.effect("does not resume a machine that is already running", () =>

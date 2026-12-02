@@ -127,6 +127,31 @@ describe("SshInclude service", () => {
       })
     ))
 
+  it.effect("refuses a directory other users can write to: they could drop a berth-*.conf", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const temp = yield* fs.makeTempDirectoryScoped()
+      yield* fs.makeDirectory(`${temp}/shared`)
+      yield* fs.chmod(`${temp}/shared`, 0o777)
+      const install = Effect.flatMap(SshInclude, (include) => include.install).pipe(
+        Effect.provide(SshInclude.layer({ home: temp, dir: `${temp}/shared/berth` }))
+      )
+      const error = yield* Effect.flip(install)
+      assert.include(error.detail, "other users can write to")
+      assert.isFalse(yield* fs.exists(`${temp}/.ssh/config`))
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
+  it.effect("a config symlink to a missing file stays a symlink: berth says so and writes nothing", () =>
+    withHome((home, fs) =>
+      Effect.gen(function*() {
+        yield* fs.makeDirectory(`${home}/.ssh`, { mode: 0o700 })
+        yield* fs.symlink(`${home}/dotfiles/missing`, `${home}/.ssh/config`)
+        const error = yield* Effect.flip((yield* SshInclude).install)
+        assert.include(error.detail, "missing file")
+        assert.strictEqual((yield* fs.lstat(`${home}/.ssh/config`)).type, "SymbolicLink")
+      })
+    ))
+
   it.effect("refuses a directory that an ssh config line cannot hold, and writes nothing", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem

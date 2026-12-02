@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { Context, Effect, FileSystem, Layer, Option, Path } from "effect"
 import { type MachineRef } from "#domain/Machine"
 import { SshSetupFailed } from "#domain/errors"
+import { checkPrivateDir } from "./PrivateDir.ts"
 import type { SshAccess } from "./Provider.ts"
 
 // What ssh needs to reach one machine. `configFile` is the config berth wrote
@@ -44,7 +45,8 @@ const SAFE_HOST = /^[A-Za-z0-9.:_-]{1,255}$/
 const SAFE_USER = /^[A-Za-z0-9._-]{1,64}$/
 const SAFE_KEY = /^[A-Za-z0-9@.+/=_ -]{16,8192}$/
 // A path goes inside double quotes, and ssh has no escape for a quote.
-const SAFE_PATH = /^[^"\u0000-\u001f]+$/
+// ssh config cannot hold a " in a path, and expands % and $ even inside quotes.
+const SAFE_PATH = /^[^"%$\u0000-\u001f]+$/
 
 export class SshConfig extends Context.Service<SshConfig, {
   // The public key berth sends to a provider for this machine.
@@ -86,7 +88,7 @@ export class SshConfig extends Context.Service<SshConfig, {
               return yield* fail(`bad port ${access.port}`)
             }
             if (!SAFE_PATH.test(options.identityFile) || !SAFE_PATH.test(options.dir)) {
-              return yield* fail("BERTH_SSH_KEY or BERTH_SSH_DIR has a quote or a control character")
+              return yield* fail("BERTH_SSH_KEY or BERTH_SSH_DIR has a character ssh config cannot hold (\", %, $ or a control character)")
             }
 
             const alias = `berth-${ref.provider}-${ref.id}`
@@ -94,40 +96,20 @@ export class SshConfig extends Context.Service<SshConfig, {
 
             // A new directory is private. An existing one keeps its mode, but only
             // you may write to it: another user could replace a config or a host key pin.
-            const exists = yield* fs.exists(options.dir).pipe(io(`cannot read ${options.dir}`))
-            if (!exists) {
-              yield* fs.makeDirectory(options.dir, { recursive: true, mode: 0o700 }).pipe(io(`cannot create ${options.dir}`))
+            // Check first, so berth never creates a directory in an unsafe place.
+            const checked = yield* checkPrivateDir(options.dir).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+              io(`cannot read ${options.dir}`)
+            )
+            if (checked._tag === "Unsafe") {
+              return yield* fail(`${checked.problem}, or set BERTH_SSH_DIR to a private directory`)
             }
-            // Each directory above it must also be safe, as OpenSSH checks: owned
-            // by you or root, and writable by nobody else unless it is sticky (/tmp).
-            const uid = process.getuid?.()
-            const problemWith = (dir: string, isTarget: boolean) =>
-              Effect.map(fs.stat(dir).pipe(io(`cannot read ${dir}`)), (info) => {
-                const owner = Option.getOrUndefined(info.uid)
-                const sticky = (info.mode & 0o1000) !== 0
-                if (owner !== undefined && owner !== uid && (isTarget || owner !== 0)) return `${dir} belongs to another user`
-                if ((info.mode & 0o022) !== 0 && (isTarget || !sticky)) return `other users can write to ${dir}; run chmod 700 on it`
-                return null
-              })
-            // A symlink must be yours: another user could point it somewhere else later.
-            const link = yield* fs.lstat(options.dir).pipe(io(`cannot read ${options.dir}`))
-            if (link.type === "SymbolicLink") {
-              if (Option.getOrUndefined(link.uid) !== uid) {
-                return yield* Effect.fail(new SshSetupFailed({ ref, detail: `${options.dir} is a symlink of another user, or set BERTH_SSH_DIR to a private directory` }))
-              }
+            const real = checked.real
+            if (!(yield* fs.exists(real).pipe(io(`cannot read ${real}`)))) {
+              yield* fs.makeDirectory(real, { recursive: true, mode: 0o700 }).pipe(io(`cannot create ${real}`))
             }
-            const real = yield* fs.realPath(options.dir).pipe(io(`cannot follow ${options.dir}`))
-            if ((yield* fs.stat(real).pipe(io(`cannot read ${real}`))).type !== "Directory") {
-              return yield* Effect.fail(new SshSetupFailed({ ref, detail: `${options.dir} is not a directory; set BERTH_SSH_DIR to a private directory` }))
-            }
-            for (let dir = real, isTarget = true;; dir = path.dirname(dir), isTarget = false) {
-              const problem = yield* problemWith(dir, isTarget)
-              if (problem !== null) {
-                return yield* Effect.fail(new SshSetupFailed({ ref, detail: `${problem}, or set BERTH_SSH_DIR to a private directory` }))
-              }
-              if (path.dirname(dir) === dir) break
-            }
-            if (!SAFE_PATH.test(real)) return yield* fail(`${real} has a quote or a control character`)
+            if (!SAFE_PATH.test(real)) return yield* fail(`${real} has a character ssh config cannot hold (", %, $ or a control character)`)
 
             // ssh gets the real path that was checked: a symlink could change later.
             const configFile = path.join(real, `${alias}.conf`)
