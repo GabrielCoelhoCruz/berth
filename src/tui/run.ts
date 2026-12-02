@@ -1,4 +1,4 @@
-import { Renderer } from "@effect/ui"
+import { Renderer } from "effect/ui"
 import { OpenTuiHost } from "@effect/ui-opentui"
 import * as OT from "@opentui/core"
 import { Deferred, Effect, Exit, Layer } from "effect"

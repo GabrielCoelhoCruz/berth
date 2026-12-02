@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
+import { Query } from "effect/ui"
 import { ActionNotAllowed, OpenFailed, SshSetupFailed } from "#domain/errors"
 import type { Machine } from "#domain/Machine"
 import { Apps, makeApps } from "#core/Opener"
@@ -109,7 +110,7 @@ describe("OpenMachine layer", () => {
 describe("ListMachines layer", () => {
   it.effect("returns the snapshot of every provider", () =>
     Effect.gen(function*() {
-      const snapshot = yield* ListMachines.use((fetch) => fetch({}))
+      const snapshot = yield* ListMachines.use((fetch) => fetch({})).pipe(Effect.provide(Query.layer()))
       assert.deepStrictEqual(snapshot.machines.map((m) => m.ref.id), ["bx_on"])
     }).pipe(Effect.provide(build(fakeSandboxes(), recordingRunner(0).layer))))
 })
@@ -189,7 +190,7 @@ describe("LaunchMachine layer, before the wake", () => {
 describe("ListApps layer", () => {
   it.effect("lists the installed apps", () =>
     Effect.gen(function*() {
-      assert.deepStrictEqual(yield* ListApps.use((fetch) => fetch({})), [{ id: "ghostty", label: "Ghostty" }])
+      assert.deepStrictEqual(yield* ListApps.use((fetch) => fetch({})).pipe(Effect.provide(Query.layer())), [{ id: "ghostty", label: "Ghostty" }])
     }).pipe(Effect.provide(build(fakeSandboxes(), recordingRunner(0).layer))))
 })
 })

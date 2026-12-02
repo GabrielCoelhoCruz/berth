@@ -1,6 +1,6 @@
 // The browser entry: mount the panel with the layers that call `berth web`.
-import { Component } from "@effect/ui"
-import { BrowserHost } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { BrowserHost } from "effect/ui/html"
 import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { webCommandLayers } from "./client.ts"

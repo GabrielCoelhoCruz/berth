@@ -1,8 +1,8 @@
 // The browser panel: the same Model, Messages and update as the terminal
 // panel, with an HTML view. g opens the chosen app, because a browser has no
 // terminal to hand to ssh. Enter is left to the focused button.
-import { Head } from "@effect/ui"
-import { Html, HtmlSubscription } from "@effect/ui/html"
+import { Head } from "effect/ui"
+import { Html, HtmlSubscription } from "effect/ui/html"
 import { AsyncResult } from "effect/reactivity"
 import { isOn, type Machine, sameRef } from "#domain/Machine"
 import {

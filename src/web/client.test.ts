@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
+import { Query } from "effect/ui"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
 import { ChangeMachineState, LaunchMachine, ListApps, ListMachines, OpenMachine, PanelMessage } from "#panel/Panel"
 import { webCommandLayers } from "./client.ts"
@@ -63,7 +64,7 @@ describe("browser Command layers", () => {
   it.effect("the app list comes from the server; an unreachable server gives no apps", () => {
     const http = fakeHttp((url) => (url.endsWith("/api/apps") ? json([{ id: "ghostty", label: "Ghostty" }]) : "unreachable"))
     return Effect.gen(function*() {
-      assert.deepStrictEqual(yield* ListApps.use((fetch) => fetch({})), [{ id: "ghostty", label: "Ghostty" }])
+      assert.deepStrictEqual(yield* ListApps.use((fetch) => fetch({})).pipe(Effect.provide(Query.layer())), [{ id: "ghostty", label: "Ghostty" }])
       assert.strictEqual(http.seen[0]?.token, token)
     }).pipe(Effect.provide(webCommandLayers({ token, baseUrl: "http://127.0.0.1:4519" }).pipe(Layer.provide(http.layer))))
   })
@@ -104,7 +105,7 @@ describe("browser Command layers", () => {
   it.effect("the list shows an unreachable server as a failure line", () => {
     const http = fakeHttp(() => "unreachable")
     return Effect.gen(function*() {
-      const snapshot = yield* ListMachines.use((fetch) => fetch({}))
+      const snapshot = yield* ListMachines.use((fetch) => fetch({})).pipe(Effect.provide(Query.layer()))
       assert.deepStrictEqual(snapshot, {
         machines: [],
         failures: [{ provider: "berth", message: "cannot reach the berth server; is berth web still running?" }]

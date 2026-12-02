@@ -1,6 +1,6 @@
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { OpenTuiCommand } from "@effect/ui-opentui"
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import type { Machine } from "#domain/Machine"

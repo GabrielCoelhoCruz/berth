@@ -1,6 +1,6 @@
 // The panel's Model, Messages, queries and Commands. Host-neutral: the
 // terminal panel and the browser panel share this update.
-import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppInfo } from "#domain/App"

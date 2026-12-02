@@ -1,4 +1,4 @@
-import { Head } from "@effect/ui"
+import { Head } from "effect/ui"
 import { OpenTui, OpenTuiCommand, OpenTuiSubscription } from "@effect/ui-opentui"
 import { AsyncResult } from "effect/reactivity"
 import { isOn, type Machine, type MachineStatus, sameRef } from "#domain/Machine"

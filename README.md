@@ -129,7 +129,7 @@ src/cli      Entry: `berth`, `list`, `open`, `apps`, `setup ssh`, `web`
 
 ## How it is built
 
-berth is a learning project for [Effect](https://effect.website) v4 and [Effect UI](https://github.com/Effect-TS/ui).
+berth is a learning project for [Effect](https://effect.website) v4 and [Effect UI](https://effect.website/blog/releases/effect/42) (`effect/ui`, new in Effect 4.2).
 
 - One panel update (`src/panel/Panel.ts`) drives two hosts: the terminal panel (OpenTUI) and the browser panel (DOM). The update is pure: it returns the next model and the Commands to run.
 - Each Command (wake, stop, open, list) is an Effect layer (`src/app/commands.ts`), so the tests run the real update with fake layers.
@@ -144,7 +144,7 @@ bun run test    # vitest under Bun (story, layer and real-frame tests)
 bun scripts/build.ts   # one binary for this computer, in dist/
 ```
 
-Effect UI is not on npm yet. The two `@effect/ui*` packages come from the pinned snapshot `2f268dc` in `vendor/` (see [vendor/README.md](vendor/README.md)), with `effect` 4.1.7.
+berth uses `effect` 4.2.0, with Effect UI from `effect/ui` and the terminal host from `@effect/ui-opentui` 4.2.0. The Effect team says the Effect UI API may still change in a minor release, so the versions are pinned.
 
 ## License
 
