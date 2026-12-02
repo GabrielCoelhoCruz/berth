@@ -35,17 +35,17 @@ export const parseConfigLine = (raw: string): { readonly keyword: string; readon
   return { keyword: match[1]!.toLowerCase(), args }
 }
 
-// True when the berth Include comes before every setting and Host block. ssh
-// keeps the first value it reads, so a setting above the Include (for example
-// `StrictHostKeyChecking no` under `Host *`) would win over the berth file.
+// True when the berth Include is the first thing ssh reads: only comments and
+// blank lines above it, and first on its line. ssh keeps the first value it
+// reads, so a setting above it (`StrictHostKeyChecking no` under `Host *`, or
+// in another included file) would win over the berth file.
 export const hasInclude = (config: string, dir: string, home: string): boolean => {
   const wanted = patternFor(dir)
   const expand = (arg: string) => (arg.startsWith("~/") ? `${home}/${arg.slice(2)}` : arg)
   for (const raw of config.split(/\r?\n/)) {
     const line = parseConfigLine(raw)
     if (line === null) continue
-    if (line.keyword !== "include") return false
-    if (line.args.some((arg) => expand(arg) === wanted)) return true
+    return line.keyword === "include" && line.args[0] !== undefined && expand(line.args[0]) === wanted
   }
   return false
 }

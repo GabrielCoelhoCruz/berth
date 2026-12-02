@@ -57,12 +57,12 @@ export const readHostAliases = (options: { readonly home: string }) =>
         const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""))
         // ssh applies an Include inside a Host or Match block only to the hosts
         // that block matches. Follow it only where it applies to every host:
-        // outside a block, under `Host *`, or under `Match all`.
+        // outside a block, under `Host *` alone, or under `Match all`.
         let everyHost = true
         for (const raw of text.split(/\r?\n/)) {
           const line = parseConfigLine(raw)
           if (line?.keyword === "host") {
-            everyHost = line.args.includes("*")
+            everyHost = line.args.length === 1 && line.args[0] === "*"
             for (const alias of line.args) {
               if (SAFE_ALIAS.test(alias) && !alias.startsWith("berth-") && !aliases.includes(alias)) aliases.push(alias)
             }

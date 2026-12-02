@@ -71,6 +71,8 @@ describe("readHostAliases", () => {
       ".ssh/config": [
         "Host a b",
         "  Include only-for-a-b",
+        "Host * !c",
+        "  Include not-for-c",
         "Host *",
         "  Include for-all",
         "Match host x",
@@ -81,6 +83,7 @@ describe("readHostAliases", () => {
       ].join("\n"),
       ".ssh/only-for-a-b": "Host staging\n",
       ".ssh/for-all": "Host from-star\n",
+      ".ssh/not-for-c": "Host c\n",
       ".ssh/only-for-x": "Host from-match\n",
       ".ssh/also-for-all": "Host from-match-all\n"
     }, (home) => Effect.map(aliases(home), (list) => assert.deepStrictEqual(list, ["a", "b", "from-star", "from-match-all"]))))

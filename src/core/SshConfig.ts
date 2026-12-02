@@ -90,11 +90,6 @@ export class SshConfig extends Context.Service<SshConfig, {
             }
 
             const alias = `berth-${ref.provider}-${ref.id}`
-            const configFile = path.join(options.dir, `${alias}.conf`)
-            // One pin file per host key. A config written before a crash keeps
-            // pointing at the key that came with its own endpoint.
-            const keyId = createHash("sha256").update(access.hostKey).digest("hex").slice(0, 12)
-            const knownHostsFile = path.join(options.dir, `${alias}.${keyId}.known_hosts`)
             const io = (detail: string) => Effect.mapError(() => new SshSetupFailed({ ref, detail }))
 
             // A new directory is private. An existing one keeps its mode, but only
@@ -132,6 +127,14 @@ export class SshConfig extends Context.Service<SshConfig, {
               }
               if (path.dirname(dir) === dir) break
             }
+            if (!SAFE_PATH.test(real)) return yield* fail(`${real} has a quote or a control character`)
+
+            // ssh gets the real path that was checked: a symlink could change later.
+            const configFile = path.join(real, `${alias}.conf`)
+            // One pin file per host key. A config written before a crash keeps
+            // pointing at the key that came with its own endpoint.
+            const keyId = createHash("sha256").update(access.hostKey).digest("hex").slice(0, 12)
+            const knownHostsFile = path.join(real, `${alias}.${keyId}.known_hosts`)
             // Write each file under a temporary name, then rename it, so ssh never reads half a file.
             const writePrivate = (file: string, text: string) => {
               const temp = `${file}.${process.pid}.${Date.now()}.tmp`
@@ -148,12 +151,22 @@ export class SshConfig extends Context.Service<SshConfig, {
               configFile,
               renderSshConfig({ alias, access, identityFile: options.identityFile, knownHostsFile })
             )
-            // The config now points at the new pin. Old pins of this alias are unused.
-            const files = yield* fs.readDirectory(options.dir).pipe(Effect.orElseSucceed(() => []))
+            // The config now points at the new pin. An ssh that read the old config
+            // a moment ago may still need the old pin, so only pins older than a
+            // minute go.
+            const files = yield* fs.readDirectory(real).pipe(Effect.orElseSucceed(() => []))
             const ours = path.basename(knownHostsFile)
+            const now = Date.now()
             yield* Effect.forEach(
               files.filter((f) => f.startsWith(`${alias}.`) && f.endsWith(".known_hosts") && f !== ours),
-              (f) => Effect.ignore(fs.remove(path.join(options.dir, f)))
+              (f) =>
+                fs.stat(path.join(real, f)).pipe(
+                  Effect.flatMap((info) => {
+                    const changed = Option.getOrUndefined(info.mtime)?.getTime() ?? now
+                    return now - changed > 60_000 ? fs.remove(path.join(real, f)) : Effect.void
+                  }),
+                  Effect.ignore
+                )
             )
             return { alias, configFile } satisfies SshTarget
           })

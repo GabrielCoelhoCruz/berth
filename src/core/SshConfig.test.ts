@@ -71,7 +71,7 @@ describe("SshConfig", () => {
       const target = yield* SshConfig.use((ssh) =>
         ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, access)).pipe(Effect.provide(layer))
       assert.strictEqual(target.alias, "berth-boat-bx_aaaaaaaa")
-      assert.strictEqual(target.configFile, `${dir}/berth/berth-boat-bx_aaaaaaaa.conf`)
+      assert.strictEqual(target.configFile, `${yield* fs.realPath(dir)}/berth/berth-boat-bx_aaaaaaaa.conf`)
       const config = yield* fs.readFileString(target.configFile)
       assert.include(config, "HostName 203.0.113.10")
       const pin = /UserKnownHostsFile "([^"]+)"/.exec(config)?.[1] ?? ""
@@ -155,6 +155,21 @@ describe("SshConfig", () => {
       yield* write.pipe(Effect.provide(SshConfig.layer({ dir: `${dir}/open/berth`, identityFile: `${dir}/id_test` })))
     }).pipe(Effect.scoped, Effect.provide(platform)))
 
+  it.effect("ssh gets the real path berth checked, not a symlink that could change later", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      yield* fs.writeFileString(`${dir}/id_test.pub`, "ssh-ed25519 PUBKEY me@mac\n")
+      yield* fs.makeDirectory(`${dir}/private`, { mode: 0o700 })
+      yield* fs.symlink(`${dir}/private`, `${dir}/link`)
+      const target = yield* SshConfig.use((ssh) => ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, access)).pipe(
+        Effect.provide(SshConfig.layer({ dir: `${dir}/link`, identityFile: `${dir}/id_test` }))
+      )
+      const real = yield* fs.realPath(`${dir}/private`)
+      assert.strictEqual(target.configFile, `${real}/berth-boat-bx_aaaaaaaa.conf`)
+      assert.include(yield* fs.readFileString(target.configFile), `UserKnownHostsFile "${real}/`)
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
   it.effect("refuses a BERTH_SSH_DIR that is a file, not a directory", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
@@ -201,7 +216,11 @@ describe("SshConfig", () => {
       assert.notStrictEqual(newPin, oldPin)
       assert.include(newConfig, "HostName 198.51.100.2")
       assert.strictEqual(yield* fs.readFileString(newPin), "berth-boat-bx_aaaaaaaa ssh-ed25519 SECONDKEYSECONDKEY\n")
-      // After a full write, the old pin is cleaned up.
+      // An ssh that read the old config a moment ago still finds its pin.
+      assert.isTrue(yield* fs.exists(oldPin))
+      // A pin older than a minute is cleaned up by the next write.
+      yield* fs.utimes(oldPin, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000))
+      yield* write("198.51.100.2", "ssh-ed25519 SECONDKEYSECONDKEY")
       assert.isFalse(yield* fs.exists(oldPin))
       const pins = (yield* fs.readDirectory(`${dir}/berth`)).filter((f) => f.endsWith(".known_hosts"))
       assert.strictEqual(pins.length, 1)
@@ -219,6 +238,6 @@ describe("SshConfig", () => {
       assert.isTrue(isAbsolute(target.configFile))
       const config = yield* fs.readFileString(target.configFile)
       assert.include(config, `IdentityFile "${dir}/id_test"`)
-      assert.include(config, `UserKnownHostsFile "${dir}/berth/`)
+      assert.include(config, `UserKnownHostsFile "${yield* fs.realPath(dir)}/berth/`)
     }).pipe(Effect.scoped, Effect.provide(platform)))
 })

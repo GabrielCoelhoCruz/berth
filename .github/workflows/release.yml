@@ -37,7 +37,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: berth-${{ matrix.os }}
-          path: dist/berth-*
+          path: |
+            dist/berth-*
+            dist/THIRD_PARTY_LICENSES-*
 
   release:
     needs: build
@@ -51,8 +53,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      # The licenses go with the binaries: berth's own and the vendored Effect UI notice.
-      - run: cp LICENSE dist/LICENSE && cp vendor/README.md dist/THIRD_PARTY.md
+      # The licenses go with the binaries: berth's own, and each build's THIRD_PARTY_LICENSES file.
+      - run: cp LICENSE dist/LICENSE
       - run: cd dist && sha256sum berth-* > SHA256SUMS
       - env:
           GH_TOKEN: ${{ github.token }}

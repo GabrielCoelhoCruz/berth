@@ -305,16 +305,18 @@ describe("child environment", () => {
           ""
         ].join("\n")
       )
-      const proc = Bun.spawn(["bun", script], {
+      // --no-env-file: a .env in the repo must not reach the dump.
+      const proc = Bun.spawn(["bun", "--no-env-file", script], {
         cwd: new URL("../..", import.meta.url).pathname,
         // Only what bun needs: the child writes its environment to a file.
         env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? dir, BOAT_API_KEY: "not-for-apps" },
         stdout: "ignore",
         stderr: "ignore"
       })
-      assert.strictEqual(yield* Effect.promise(() => proc.exited), 0)
-      const env = readFileSync(out, "utf8")
+      const exited = yield* Effect.promise(() => proc.exited)
+      const env = existsSync(out) ? readFileSync(out, "utf8") : ""
       rmSync(dir, { recursive: true })
+      assert.strictEqual(exited, 0)
       assert.notInclude(env, "not-for-apps")
       assert.include(env, "PATH=")
     }))

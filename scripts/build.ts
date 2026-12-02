@@ -34,7 +34,30 @@ const cli = await Bun.build({
     // a musl library; fixing it here drops that import from the bundle.
     "process.env.OPENTUI_LIBC": JSON.stringify("glibc")
   },
-  minify: true
+  minify: true,
+  metafile: true
 })
 if (!cli.success) fail("berth", cli.logs)
+
+// The license text of each package inside the binary, as their licenses ask.
+const packages = new Set<string>()
+for (const input of Object.keys(cli.metafile?.inputs ?? {})) {
+  const match = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input)
+  if (match !== null) packages.add(match[1]!)
+}
+const notices: Array<string> = [
+  "Third-party licenses for the berth binary.",
+  "",
+  "The binary contains the Bun runtime (https://bun.sh, MIT) with JavaScriptCore and WebKit",
+  "(LGPL-2.0, source at https://github.com/oven-sh/webkit). See https://bun.sh/docs/project/license.",
+  "berth's own source, to rebuild it with a changed runtime: https://github.com/GabrielCoelhoCruz/berth",
+  ""
+]
+for (const name of [...packages].sort()) {
+  const dir = `${root}node_modules/${name}`
+  const file = [...new Bun.Glob("{LICENSE,LICENCE,license,licence}*").scanSync({ cwd: dir })][0]
+  if (file === undefined) fail(`the license of ${name}`, ["no LICENSE file"])
+  notices.push(`=== ${name} ===`, "", (await Bun.file(`${dir}/${file}`).text()).trim(), "")
+}
+await Bun.write(`${root}dist/THIRD_PARTY_LICENSES-${os}-${arch}.txt`, notices.join("\n"))
 console.log(outfile)

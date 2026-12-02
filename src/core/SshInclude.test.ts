@@ -26,7 +26,7 @@ describe("hasInclude", () => {
   it("finds the ~ form, the absolute form, any case, and an Include line with more patterns", () => {
     assert.isTrue(hasInclude(`${line}\n`, dir, home))
     assert.isTrue(hasInclude("  include /Users/me/.ssh/berth/berth-*.conf\n", dir, home))
-    assert.isTrue(hasInclude("Include ~/.orbstack/ssh/config \"~/.ssh/berth/berth-*.conf\"\n", dir, home))
+    assert.isTrue(hasInclude("Include \"~/.ssh/berth/berth-*.conf\" ~/.orbstack/ssh/config\n", dir, home))
   })
 
   it("does not count a comment, another directory, or the old *.conf pattern", () => {
@@ -40,8 +40,9 @@ describe("hasInclude", () => {
     assert.isFalse(hasInclude(`Host *\n  StrictHostKeyChecking no\n${line}\n`, dir, home))
     assert.isFalse(hasInclude(`User me\n${line}\n`, dir, home))
     assert.isFalse(hasInclude(`Host work\n  User me\n  ${line}\n`, dir, home))
-    // Comments and other Include lines above it are fine.
-    assert.isTrue(hasInclude(`# mine\nInclude ~/.orbstack/ssh/config\n${line}\n`, dir, home))
+    // Another Include above it could set options too, so only comments may come first.
+    assert.isFalse(hasInclude(`# mine\nInclude ~/.orbstack/ssh/config\n${line}\n`, dir, home))
+    assert.isTrue(hasInclude(`# mine\n\n${line}\nInclude ~/.orbstack/ssh/config\n`, dir, home))
   })
 })
 
