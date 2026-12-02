@@ -7,6 +7,7 @@ import type { Machine } from "#domain/Machine"
 import { Sandboxes } from "#core/Sandboxes"
 import { Apps } from "#core/Opener"
 import { SshInclude } from "#core/SshInclude"
+import { NO_MACHINES } from "#panel/Panel"
 import { AppsLive, SandboxesLive, SshIncludeLive } from "../app/live.ts"
 import { SshRunner, SshRunnerPlain } from "../tui/layers.ts"
 import { runPanel } from "../tui/run.ts"
@@ -26,6 +27,7 @@ const list = Command.make(
     } else {
       for (const machine of snapshot.machines) yield* Console.log(row(machine))
       for (const failure of snapshot.failures) yield* Console.error(`! ${failure.message}`)
+      if (snapshot.machines.length === 0 && snapshot.failures.length === 0) yield* Console.error(NO_MACHINES)
     }
     // Every provider failed: the lines above say why, so exit 1 without a stack trace.
     if (snapshot.failures.length > 0 && snapshot.machines.length === 0) {

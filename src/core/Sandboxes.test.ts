@@ -22,7 +22,7 @@ const brokenBoat: ProviderShape = {
   list: Effect.fail(new ProviderAuthFailed({ provider: "boat" })),
   get: () => Effect.fail(new ProviderAuthFailed({ provider: "boat" })),
   act: () => Effect.fail(new ProviderAuthFailed({ provider: "boat" })),
-  sshAccess: () => Effect.fail(new ProviderAuthFailed({ provider: "boat" }))
+  ssh: { kind: "managed", access: () => Effect.fail(new ProviderAuthFailed({ provider: "boat" })) }
 }
 
 const recordingSsh = () => {
@@ -55,14 +55,11 @@ describe("Sandboxes.listAll", () => {
       assert.deepStrictEqual(snapshot.failures.map((f) => [f.provider, f.message]), [["boat", "boat: the API key was refused"]])
     }))
 
-  it.effect("with no provider configured, says how to add one", () =>
+  it.effect("with no provider, the list is empty and nothing failed (the panel says how to add machines)", () =>
     Effect.gen(function*() {
       const { layer } = setup([])
       const snapshot = yield* Sandboxes.use((s) => s.listAll).pipe(Effect.provide(layer))
-      assert.deepStrictEqual(snapshot.machines, [])
-      assert.deepStrictEqual(snapshot.failures.map((f) => f.message), [
-        "no provider configured: set BOAT_API_KEY (or BERTH_FAKE=1 for demo machines)"
-      ])
+      assert.deepStrictEqual(snapshot, { machines: [], failures: [] })
     }))
 
   it.effect("sorts running machines first, then by name", () =>
@@ -192,5 +189,29 @@ describe("Sandboxes.prepareSsh", () => {
       const { layer } = setup([fake])
       yield* Sandboxes.use((s) => s.prepareSsh({ provider: "fake", id: "f1" })).pipe(Effect.provide(layer))
       assert.deepStrictEqual(fake.calls, ["sshAccess:f1:ssh-ed25519 PUB"])
+    }))
+
+  it.effect("a host from your ssh config: no wake, no key, no config written; ssh uses your config", () =>
+    Effect.gen(function*() {
+      const acts: Array<string> = []
+      const host: ProviderShape = {
+        id: "ssh",
+        list: Effect.succeed([]),
+        get: (id) => Effect.succeed({ ...machine(id, "host"), ref: { provider: "ssh", id } }),
+        act: (id, action) => Effect.sync(() => void acts.push(`${id}:${action}`)),
+        ssh: { kind: "user-config", configFile: "/Users/me/.ssh/config" }
+      }
+      const written: Array<string> = []
+      const noKey = Layer.succeed(SshConfig)({
+        publicKey: Effect.die("must not read the key"),
+        write: (ref) => Effect.sync(() => (written.push(ref.id), { alias: "x", configFile: "x" }))
+      })
+      const layer = Sandboxes.layer({ pollEvery: "1 second", waitAtMost: "30 seconds" }).pipe(
+        Layer.provide(Layer.mergeAll(Providers.layerFrom([host]), noKey))
+      )
+      const target = yield* Sandboxes.use((s) => s.prepareSsh({ provider: "ssh", id: "work" })).pipe(Effect.provide(layer))
+      assert.deepStrictEqual(target, { alias: "work", configFile: "/Users/me/.ssh/config" })
+      assert.deepStrictEqual(acts, [])
+      assert.deepStrictEqual(written, [])
     }))
 })

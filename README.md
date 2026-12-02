@@ -1,10 +1,10 @@
 # berth
 
-One terminal panel for your cloud sandboxes. Pick a machine and press Enter: berth wakes it if needed and opens `ssh` right here. When you leave `ssh`, you are back in the panel.
+One panel for your dev machines: the hosts in your `~/.ssh/config` and your cloud sandboxes. Pick a machine and press Enter: berth wakes it if needed and opens `ssh` right here. When you leave `ssh`, you are back in the panel. Or press `g` to open it in Ghostty, Terminal, T3 Code or any app.
 
 Built with [Effect](https://effect.website) v4 and [Effect UI](https://github.com/Effect-TS/ui) (terminal host, OpenTUI).
 
-Status: early (v0.1). Providers: boat.
+Status: early (v0.1).
 
 ## Run
 
@@ -12,8 +12,9 @@ You need [Bun](https://bun.sh) 1.3.14 or newer.
 
 ```sh
 bun install
-BERTH_FAKE=1 bun run berth        # the panel, with demo machines
-BOAT_API_KEY=... bun run berth    # the panel, with your boat sandboxes
+bun run berth                     # the panel, with the hosts in ~/.ssh/config
+BERTH_FAKE=1 bun run berth        # the same, plus demo machines
+BOAT_API_KEY=... bun run berth    # the same, plus your boat sandboxes
 bun run berth list                # one line per machine (--json for JSON)
 bun run berth open <id-or-name>   # wake it if needed and ssh into it
 bun run berth open <id-or-name> --in ghostty   # the same, in an app (see Apps)
@@ -28,6 +29,18 @@ To keep the key in 1Password:
 echo 'BOAT_API_KEY=op://<vault>/<item>/credential' > .env.op
 op run --env-file=.env.op -- bun run berth
 ```
+
+## Providers
+
+| Provider | Turn it on | Wake and stop | How ssh connects |
+|---|---|---|---|
+| ssh hosts | On by default. `BERTH_SSH_HOSTS=false` turns it off. | No | `ssh -F ~/.ssh/config <alias>`: your config as it is, with its keys and jump hosts. |
+| [boat](https://boat.dev) | `BOAT_API_KEY` | Yes | berth sends your public key, writes a config and pins the host key (see Settings). |
+| fake | `BERTH_FAKE=1` | Yes | Demo machines, for a first look. |
+
+The ssh hosts are the concrete `Host` aliases in `~/.ssh/config` and the files it includes. berth skips patterns (`*`, `?`, `!`) and its own `berth-*` aliases. It reads the file again on each refresh, so a new `Host` shows with no restart. berth does not know if a host is up: the row says `ssh host`. With `-F`, ssh skips the system file `/etc/ssh/ssh_config`.
+
+berth starts `ssh` and your apps without the provider keys in their environment.
 
 ## Browser panel
 
@@ -45,10 +58,10 @@ The URL ends with `#t=<token>`. Every API request needs that token, and the serv
 |---|---|---|
 | `ghostty` | Ghostty (macOS) | A new window runs `ssh`. |
 | `terminal` | Terminal.app (macOS) | A new window runs `ssh`. macOS asks once if the app that runs berth may control Terminal. |
-| `t3code` | T3 Code (macOS) | Writes the ssh host and opens T3 Code. In T3 Code, add an SSH environment and pick the host that berth names (`berth-<provider>-<id>`). T3 Code then installs its server on the machine. |
+| `t3code` | T3 Code (macOS) | Opens T3 Code. In T3 Code, add an SSH environment and pick the host that berth names: the alias for an ssh host, `berth-<provider>-<id>` for a sandbox. T3 Code then installs its server on the machine. |
 | any | `apps.json` | Runs your command. |
 
-T3 Code reads only `~/.ssh/config`. Run `berth setup ssh` once: it adds two lines to the top of that file (a comment and `Include ~/.ssh/berth/berth-*.conf`). Delete them to undo. With that line, plain `ssh berth-boat-<id>` also works. berth does not change `~/.ssh/config` in any other way.
+T3 Code reads only `~/.ssh/config`. Your ssh hosts are already there. For sandboxes, run `berth setup ssh` once: it adds two lines to the top of that file (a comment and `Include ~/.ssh/berth/berth-*.conf`). Delete them to undo. With that line, plain `ssh berth-boat-<id>` also works. berth does not change `~/.ssh/config` in any other way.
 
 To add any other app, write `~/.config/berth/apps.json` (`BERTH_APPS_FILE` to change the path). `argv[0]` is an absolute path. berth fills `{ssh}`, `{config}`, `{alias}` and `{command}` (the full shell-quoted ssh command) in each argument, with no shell in between:
 
@@ -80,18 +93,19 @@ This example is not tested (WezTerm is not installed here). `berth apps` shows e
 |---|---|---|
 | `BOAT_API_KEY` | unset | Turns on the boat provider. Needs the `ssh` action to open machines. |
 | `BERTH_FAKE` | `false` | Adds 3 demo machines. |
+| `BERTH_SSH_HOSTS` | `true` | Shows the hosts in `~/.ssh/config`. |
 | `BERTH_SSH_KEY` | `~/.ssh/id_ed25519` | The private key that ssh uses. berth sends the `.pub` file to the provider. |
 | `BERTH_SSH_DIR` | `~/.ssh/berth` | Where berth writes one ssh config and one `known_hosts` file per machine. |
 | `BERTH_APP` | the first app found | The app that `g` opens first (an id from `berth apps`). |
 | `BERTH_APPS_FILE` | `~/.config/berth/apps.json` | Your own apps (see Apps). |
 
-berth runs `ssh -F ~/.ssh/berth/<alias>.conf <alias>`, and the host key from the provider is pinned in that machine's `known_hosts`. It changes `~/.ssh/config` only when you run `berth setup ssh`.
+For a sandbox, berth runs `ssh -F ~/.ssh/berth/<alias>.conf <alias>`, and the host key from the provider is pinned in that machine's `known_hosts`. Only you may write to `BERTH_SSH_DIR`: berth refuses a directory that other users can write to. It changes `~/.ssh/config` only when you run `berth setup ssh`.
 
 ## Layout
 
 ```
 src/domain   Schemas and typed errors
-src/core     Provider interface, boat and fake providers, Sandboxes (list, act and wait, prepare ssh), SshConfig, SshInclude, Opener (apps)
+src/core     Provider interface, ssh hosts, boat and fake providers, Sandboxes (list, act and wait, prepare ssh), SshConfig, SshInclude, Opener (apps)
 src/panel    The panel's Model, Messages, queries and Commands. Host-neutral: both panels share it.
 src/app      Live layers: providers, apps, and the Commands both panels run (commands.ts)
 src/tui      The OpenTUI component and the ssh handoff (OpenMachine)

@@ -25,9 +25,18 @@ export interface ProviderShape {
     id: string,
     action: MachineAction
   ) => Effect.Effect<void, ProviderFailure | MachineNotFound | ActionNotAllowed>
-  // Authorizes the public key on the machine and returns how to reach it.
-  readonly sshAccess: (
-    id: string,
-    publicKey: string
-  ) => Effect.Effect<SshAccess, ProviderFailure | MachineNotFound | SshSetupFailed>
+  readonly ssh: SshRoute
 }
+
+// How ssh reaches the machines of a provider.
+export type SshRoute =
+  // berth authorizes its key on the machine, writes a config and pins the host key.
+  | {
+    readonly kind: "managed"
+    readonly access: (
+      id: string,
+      publicKey: string
+    ) => Effect.Effect<SshAccess, ProviderFailure | MachineNotFound | SshSetupFailed>
+  }
+  // The machine id is a Host in your own ssh config; ssh reads that config as it is.
+  | { readonly kind: "user-config"; readonly configFile: string }

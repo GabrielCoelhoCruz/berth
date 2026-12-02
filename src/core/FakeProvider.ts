@@ -55,7 +55,7 @@ export const makeFakeProvider = (
         entry.pending = { to, at: now + transitionMs }
       })
 
-    const sshAccess: ProviderShape["sshAccess"] = (id, publicKey) =>
+    const sshAccess = (id: string, publicKey: string) =>
       Effect.gen(function*() {
         calls.push(`sshAccess:${id}:${publicKey}`)
         yield* find(id)
@@ -67,7 +67,7 @@ export const makeFakeProvider = (
       list,
       get,
       act,
-      sshAccess,
+      ssh: { kind: "managed", access: sshAccess },
       calls
     }
     return provider

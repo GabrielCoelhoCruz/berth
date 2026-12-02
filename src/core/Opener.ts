@@ -243,7 +243,8 @@ export const makeTerminalAppOpener = (options: MacOptions & { readonly osascript
   )
 
 // T3 Code connects to an SSH host by itself and installs its server there. It
-// reads only ~/.ssh/config, so it needs the Include from `berth setup ssh`.
+// reads only ~/.ssh/config, so a machine berth writes a config for needs the
+// Include from `berth setup ssh`.
 // It has no link that picks a host, so berth opens the app and says which host.
 export const T3_CODE_BUNDLE = "com.t3tools.t3code"
 
@@ -270,7 +271,8 @@ export const makeT3CodeOpener = (options: {
     Effect.gen(function*() {
       if (platform !== "darwin") return yield* Effect.fail(fail(ref)("the T3 Code opener needs macOS"))
       if (!hasApp()) return yield* Effect.fail(fail(ref)("T3 Code is not installed in /Applications or ~/Applications"))
-      if (!(yield* options.includeConfigured)) {
+      // A host from your own ssh config is already in the file T3 Code reads.
+      if (ref.provider !== "ssh" && !(yield* options.includeConfigured)) {
         return yield* Effect.fail(fail(ref)("T3 Code reads only ~/.ssh/config; run `berth setup ssh` once"))
       }
     })

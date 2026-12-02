@@ -151,6 +151,16 @@ describe("T3 Code opener", () => {
       assert.include(next ?? "", "berth-fake-fk_api")
     }))
 
+  it.live("a host from your own ssh config needs no Include: T3 Code already sees it", () =>
+    Effect.gen(function*() {
+      const launcher = fakeLauncher(0)
+      const opener = makeT3CodeOpener({ ...mac, launcher: launcher.file, includeConfigured: Effect.succeed(false) })
+      const host = { provider: "ssh" as const, id: "work" }
+      yield* opener.check(host)
+      const next = yield* opener.open(host, { alias: "work", configFile: "/Users/me/.ssh/config" })
+      assert.include(next ?? "", "pick work")
+    }))
+
   it.live("not installed is OpenFailed", () =>
     Effect.gen(function*() {
       const opener = makeT3CodeOpener({ ...mac, hasApp: () => false, includeConfigured: Effect.succeed(true) })

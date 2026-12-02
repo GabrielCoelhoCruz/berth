@@ -186,7 +186,7 @@ export const makeBoatProvider = (apiKey: Redacted.Redacted<string>) =>
         return yield* Effect.fail(providerFailure(refusal))
       }).pipe(Effect.withSpan("BoatProvider.act", { attributes: { id, action } }))
 
-    const sshAccess: ProviderShape["sshAccess"] = (id, publicKey) =>
+    const sshAccess = (id: string, publicKey: string) =>
       Effect.gen(function*() {
         const answer = yield* send(HttpClientRequest.post(`/sandboxes/${encodeURIComponent(id)}/sshkey`).pipe(
           HttpClientRequest.bodyJsonUnsafe({ key: publicKey })
@@ -214,5 +214,5 @@ export const makeBoatProvider = (apiKey: Redacted.Redacted<string>) =>
         return { host: body.machineIp, port: 22, user: body.sshUser ?? "user", hostKey: body.hostKey } satisfies SshAccess
       }).pipe(Effect.withSpan("BoatProvider.sshAccess", { attributes: { id } }))
 
-    return { id: "boat", list, get, act, sshAccess } satisfies ProviderShape
+    return { id: "boat", list, get, act, ssh: { kind: "managed" as const, access: sshAccess } } satisfies ProviderShape
   })

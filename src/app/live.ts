@@ -16,15 +16,19 @@ import {
 import type { ProviderShape } from "#core/Provider"
 import { Providers, Sandboxes } from "#core/Sandboxes"
 import { SshConfig } from "#core/SshConfig"
+import { makeSshHostsProvider } from "#core/SshHosts"
 import { SshInclude } from "#core/SshInclude"
 
-// Providers with credentials. BOAT_API_KEY turns on boat; BERTH_FAKE=1 adds demo machines.
+// The providers. The hosts in ~/.ssh/config show unless BERTH_SSH_HOSTS=false.
+// BOAT_API_KEY turns on boat; BERTH_FAKE=1 adds demo machines.
 const ProvidersLive = Layer.effect(
   Providers,
   Effect.gen(function*() {
     const boatKey = yield* Config.option(Config.Redacted("BOAT_API_KEY"))
     const fake = yield* Config.Boolean("BERTH_FAKE").pipe(Config.withDefault(false))
+    const sshHosts = yield* Config.Boolean("BERTH_SSH_HOSTS").pipe(Config.withDefault(true))
     const all: Array<ProviderShape> = []
+    if (sshHosts) all.push(yield* makeSshHostsProvider({ home: homedir() }))
     if (Option.isSome(boatKey)) all.push(yield* makeBoatProvider(boatKey.value))
     if (fake) all.push(yield* makeFakeProvider(demoMachines, { transition: "3 seconds" }))
     return { all }

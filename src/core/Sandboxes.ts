@@ -47,12 +47,7 @@ export class Sandboxes extends Context.Service<Sandboxes, {
               : Effect.succeed(provider)
           })
 
-        const noProvider: Snapshot = {
-          machines: [],
-          failures: [{ provider: "boat", message: "no provider configured: set BOAT_API_KEY (or BERTH_FAKE=1 for demo machines)" }]
-        }
-
-        const listAll: Effect.Effect<Snapshot> = all.length === 0 ? Effect.succeed(noProvider) : Effect.forEach(
+        const listAll: Effect.Effect<Snapshot> = Effect.forEach(
           all,
           (provider) => Effect.result(provider.list),
           { concurrency: "unbounded" }
@@ -121,6 +116,10 @@ export class Sandboxes extends Context.Service<Sandboxes, {
           Effect.gen(function*() {
             const provider = yield* providerFor(ref)
             const machine = yield* provider.get(ref.id)
+            // A Host from your ssh config: ssh reads your config as it is.
+            if (provider.ssh.kind === "user-config") {
+              return { alias: ref.id, configFile: provider.ssh.configFile } satisfies SshTarget
+            }
             if (machine.status === "starting") {
               yield* waitFor(provider, ref, "resume")
             } else if (machine.status === "stopping") {
@@ -130,7 +129,7 @@ export class Sandboxes extends Context.Service<Sandboxes, {
               yield* act(ref, "resume")
             }
             const publicKey = yield* ssh.publicKey
-            const access = yield* provider.sshAccess(ref.id, publicKey)
+            const access = yield* provider.ssh.access(ref.id, publicKey)
             return yield* ssh.write(ref, access)
           }).pipe(Effect.withSpan("Sandboxes.prepareSsh", { attributes: { ref: `${ref.provider}:${ref.id}` } }))
 

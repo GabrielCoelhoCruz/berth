@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const ProviderId = Schema.Literals(["boat", "fake"])
+export const ProviderId = Schema.Literals(["boat", "ssh", "fake"])
 export type ProviderId = typeof ProviderId.Type
 
 export const MachineRef = Schema.Struct({
@@ -24,7 +24,9 @@ export const MachineStatus = Schema.Literals([
   "stopping",
   "stopped",
   "error",
-  "unknown"
+  "unknown",
+  // A Host from your ssh config: berth cannot wake or stop it, or know if it is up.
+  "host"
 ])
 export type MachineStatus = typeof MachineStatus.Type
 

@@ -48,6 +48,9 @@ export const PanelModel = Schema.Struct({
 })
 export type PanelModel = typeof PanelModel.Type
 
+// What the panels and `berth list` say when no provider has a machine.
+export const NO_MACHINES = "no machines: add a Host to ~/.ssh/config, set BOAT_API_KEY, or try BERTH_FAKE=1"
+
 // One Message for every host: a host ignores the tags it has no key for.
 // `ref: null` acts on the selected row (a key); a ref acts on that row (a row's button).
 const Target = { ref: Schema.NullOr(MachineRef) }
@@ -194,6 +197,7 @@ export const panelUpdate = {
     if (machine === undefined) return $.model
     const busy = pendingOn($.model, machine.ref)
     if (busy !== undefined) return $.evolve({ notice: info(`${machine.name} is busy: ${busy.action}`) })
+    if (machine.status === "host") return $.evolve({ notice: info(`${machine.name} is an ssh host: berth cannot wake or stop it`) })
     if (machine.status === "running" || machine.status === "busy") {
       return $.evolve({ notice: info(`${machine.name} is already running`) })
     }
@@ -211,6 +215,7 @@ export const panelUpdate = {
     if (machine === undefined) return $.model
     const busy = pendingOn($.model, machine.ref)
     if (busy !== undefined) return $.evolve({ notice: info(`${machine.name} is busy: ${busy.action}`) })
+    if (machine.status === "host") return $.evolve({ notice: info(`${machine.name} is an ssh host: berth cannot wake or stop it`) })
     if (machine.status === "stopped") return $.evolve({ notice: info(`${machine.name} is already stopped`) })
     return $.evolve({ selected: machine.ref, confirmStop: machine.ref, notice: null })
   }),

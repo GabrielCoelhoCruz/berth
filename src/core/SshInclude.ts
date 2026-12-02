@@ -19,8 +19,17 @@ export const includeLineFor = (dir: string, home: string): string => {
   return /[\s']/.test(short) ? `Include "${short}"` : `Include ${short}`
 }
 
-// ssh config arguments: words, or "quoted words".
-const words = (text: string): Array<string> => [...text.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]!)
+// One ssh config line: `Keyword args` or `Keyword=args`, the keyword in lower
+// case, the arguments split into words or "quoted words". Null for a blank
+// line or a comment.
+export const parseConfigLine = (raw: string): { readonly keyword: string; readonly args: Array<string> } | null => {
+  const line = raw.trim()
+  if (line === "" || line.startsWith("#")) return null
+  const match = /^(\S+?)(?:\s*=\s*|\s+)(.*)$/.exec(line)
+  if (match === null) return { keyword: line.toLowerCase(), args: [] }
+  const args = [...match[2]!.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]!)
+  return { keyword: match[1]!.toLowerCase(), args }
+}
 
 // True when the berth Include comes before every setting and Host block. ssh
 // keeps the first value it reads, so a setting above the Include (for example
@@ -29,11 +38,10 @@ export const hasInclude = (config: string, dir: string, home: string): boolean =
   const wanted = patternFor(dir)
   const expand = (arg: string) => (arg.startsWith("~/") ? `${home}/${arg.slice(2)}` : arg)
   for (const raw of config.split(/\r?\n/)) {
-    const line = raw.trim()
-    if (line === "" || line.startsWith("#")) continue
-    const match = /^(\S+?)(?:\s*=\s*|\s+)(.*)$/.exec(line)
-    if (match === null || match[1]!.toLowerCase() !== "include") return false
-    if (words(match[2]!).some((arg) => expand(arg) === wanted)) return true
+    const line = parseConfigLine(raw)
+    if (line === null) continue
+    if (line.keyword !== "include") return false
+    if (line.args.some((arg) => expand(arg) === wanted)) return true
   }
   return false
 }

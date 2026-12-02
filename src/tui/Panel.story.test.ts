@@ -64,6 +64,19 @@ describe("Panel actions", () => {
       assert.deepStrictEqual(s.model.notice, { kind: "info", text: "name-bx_on is already running" })
     }))
 
+  it.effect("an ssh host cannot be woken or stopped: berth says why and runs nothing", () =>
+    Effect.gen(function*() {
+      const host: Machine = { ...machine("work", "host"), ref: { provider: "ssh", id: "work" }, name: "work" }
+      const s = yield* Effect.map(Story.make(PanelNoDeps, {}), (story) =>
+        story.given(start, { machines: { machines: [host], failures: [] }, apps }))
+      s.send(PanelMessage.PressedResume({ ref: null }))
+      s.expectNone()
+      assert.deepStrictEqual(s.model.notice, { kind: "info", text: "work is an ssh host: berth cannot wake or stop it" })
+      s.send(PanelMessage.PressedStop({ ref: null }))
+      s.expectNone()
+      assert.strictEqual(s.model.confirmStop, null)
+    }))
+
   it.effect("stop asks first, and runs only after the confirmation", () =>
     Effect.gen(function*() {
       const s = yield* loaded()

@@ -6,6 +6,7 @@ import {
   appOf,
   initPanel,
   machinesOf,
+  NO_MACHINES,
   PanelMessage,
   PanelModel,
   panelQueries,
@@ -22,7 +23,8 @@ const GLYPH: Record<MachineStatus, { readonly mark: string; readonly color: stri
   paused: { mark: "◐", color: "#a3a3a3" },
   stopped: { mark: "○", color: "#737373" },
   error: { mark: "✕", color: "#f87171" },
-  unknown: { mark: "?", color: "#a3a3a3" }
+  unknown: { mark: "?", color: "#a3a3a3" },
+  host: { mark: "◇", color: "#a3a3a3" }
 }
 
 const MUTED = "#9ca3af"
@@ -91,7 +93,7 @@ export const PanelNoDeps = OpenTui.component({
     const body = AsyncResult.isInitial(result)
       ? [h.text.style({ fg: MUTED }).children("loading machines…")]
       : machines.length === 0
-      ? [h.text.style({ fg: MUTED }).children(failures.length === 0 ? "no machines" : "no machines from the working providers")]
+      ? [h.text.style({ fg: MUTED }).children(failures.length === 0 ? NO_MACHINES : "no machines from the working providers")]
       : machines.map(Row)
 
     const confirm = model.confirmStop === null

@@ -10,6 +10,7 @@ import {
   appsOf,
   initPanel,
   machinesOf,
+  NO_MACHINES,
   PanelMessage,
   PanelModel,
   panelQueries,
@@ -123,7 +124,7 @@ export const WebPanelNoDeps = Html.component({
       AsyncResult.isInitial(result)
         ? h.p.class("empty").children("loading machines…")
         : machines.length === 0
-        ? h.p.class("empty").children(failures.length === 0 ? "no machines" : "no machines from the working providers")
+        ? h.p.class("empty").children(failures.length === 0 ? NO_MACHINES : "no machines from the working providers")
         : h.ul.class("machines").attr("aria-label", "machines").children(...machines.map(Row)),
       failures.length === 0
         ? null
