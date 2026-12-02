@@ -26,7 +26,12 @@ const outfile = `${root}dist/berth-${os}-${arch}`
 const cli = await Bun.build({
   entrypoints: [`${root}src/cli/main.ts`],
   compile: { outfile },
-  define: { BERTH_CLIENT_JS: JSON.stringify(clientJs) },
+  define: {
+    BERTH_CLIENT_JS: JSON.stringify(clientJs),
+    // The Linux binaries are for glibc. OpenTUI reads this at run time to pick
+    // a musl library; fixing it here drops that import from the bundle.
+    "process.env.OPENTUI_LIBC": JSON.stringify("glibc")
+  },
   minify: true
 })
 if (!cli.success) fail("berth", cli.logs)
