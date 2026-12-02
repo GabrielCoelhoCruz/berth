@@ -100,6 +100,13 @@ describe("readHostAliases", () => {
         assert.deepStrictEqual(yield* aliases(home), ["linked"])
       })))
 
+  it.effect("** in an Include matches one folder level, as in OpenSSH, not every depth", () =>
+    withHome({
+      ".ssh/config": "Include conf.d/**\n",
+      ".ssh/conf.d/top.conf": "Host top\n",
+      ".ssh/conf.d/sub/deep.conf": "Host deep\n"
+    }, (home) => Effect.map(aliases(home), (list) => assert.deepStrictEqual(list, ["top"]))))
+
   it.effect("a file that includes itself twice is read once, not 2^16 times", () =>
     withHome({
       ".ssh/config": "Include config\nInclude config\nHost once\n"

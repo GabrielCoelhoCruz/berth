@@ -25,7 +25,8 @@ const filesFor = (pattern: string): Array<string> => {
   const firstGlob = parts.findIndex((part) => GLOB.test(part))
   const base = parts.slice(0, firstGlob).join("/") || "/"
   try {
-    const glob = new Bun.Glob(parts.slice(firstGlob).join("/"))
+    // OpenSSH uses glob(3), where ** is the same as *: one folder level.
+    const glob = new Bun.Glob(parts.slice(firstGlob).join("/").replace(/\*\*+/g, "*"))
     return [...glob.scanSync({ cwd: base, absolute: true, onlyFiles: true, followSymlinks: true })].sort()
   } catch {
     // The fixed part does not exist.
