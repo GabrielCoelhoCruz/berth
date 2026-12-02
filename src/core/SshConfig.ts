@@ -114,7 +114,17 @@ export class SshConfig extends Context.Service<SshConfig, {
                 if ((info.mode & 0o022) !== 0 && (isTarget || !sticky)) return `other users can write to ${dir}; run chmod 700 on it`
                 return null
               })
+            // A symlink must be yours: another user could point it somewhere else later.
+            const link = yield* fs.lstat(options.dir).pipe(io(`cannot read ${options.dir}`))
+            if (link.type === "SymbolicLink") {
+              if (Option.getOrUndefined(link.uid) !== uid) {
+                return yield* Effect.fail(new SshSetupFailed({ ref, detail: `${options.dir} is a symlink of another user, or set BERTH_SSH_DIR to a private directory` }))
+              }
+            }
             const real = yield* fs.realPath(options.dir).pipe(io(`cannot follow ${options.dir}`))
+            if ((yield* fs.stat(real).pipe(io(`cannot read ${real}`))).type !== "Directory") {
+              return yield* Effect.fail(new SshSetupFailed({ ref, detail: `${options.dir} is not a directory; set BERTH_SSH_DIR to a private directory` }))
+            }
             for (let dir = real, isTarget = true;; dir = path.dirname(dir), isTarget = false) {
               const problem = yield* problemWith(dir, isTarget)
               if (problem !== null) {

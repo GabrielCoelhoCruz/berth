@@ -155,6 +155,19 @@ describe("SshConfig", () => {
       yield* write.pipe(Effect.provide(SshConfig.layer({ dir: `${dir}/open/berth`, identityFile: `${dir}/id_test` })))
     }).pipe(Effect.scoped, Effect.provide(platform)))
 
+  it.effect("refuses a BERTH_SSH_DIR that is a file, not a directory", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      yield* fs.writeFileString(`${dir}/id_test.pub`, "ssh-ed25519 PUBKEY me@mac\n")
+      yield* fs.writeFileString(`${dir}/file`, "", { mode: 0o600 })
+      const error = yield* SshConfig.use((ssh) => ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, access)).pipe(
+        Effect.provide(SshConfig.layer({ dir: `${dir}/file`, identityFile: `${dir}/id_test` })),
+        Effect.flip
+      )
+      assert.include(error.detail, "is not a directory")
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
   it.effect("refuses a path with a quote, which ssh cannot parse", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem

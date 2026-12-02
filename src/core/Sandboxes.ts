@@ -81,7 +81,10 @@ export class Sandboxes extends Context.Service<Sandboxes, {
         const retryTemporary = Schedule.spaced(options.pollEvery).pipe(
           Schedule.modifyDelay(({ duration, input }: Schedule.Metadata<number, ProviderFailure | MachineNotFound>) =>
             Effect.succeed(
-              input._tag === "RateLimited" && input.retryAfterMs !== null ? Duration.millis(input.retryAfterMs) : duration
+              // Never less than the poll interval: "retry in 0 s" must not become a tight loop.
+              input._tag === "RateLimited" && input.retryAfterMs !== null
+                ? Duration.max(duration, Duration.millis(input.retryAfterMs))
+                : duration
             ))
         )
 

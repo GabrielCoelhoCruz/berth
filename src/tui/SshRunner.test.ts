@@ -24,7 +24,7 @@ describe("SshRunner", () => {
       assert.strictEqual(yield* runner.run(ref, target), 255)
     }))
 
-  it.live("passes -F only for a machine berth wrote a config for", () =>
+  it.live("passes -F and -t only for a machine berth wrote a config for; your config decides RequestTTY for a host", () =>
     Effect.gen(function*() {
       const dir = mkdtempSync(join(tmpdir(), "berth-ssh-args-"))
       const file = join(dir, "ssh")
@@ -33,7 +33,7 @@ describe("SshRunner", () => {
       const runner = makeSshRunner({ binary: file })
       yield* runner.run(ref, target)
       yield* runner.run({ provider: "ssh", id: "work" }, { alias: "work", configFile: null })
-      assert.strictEqual(readFileSync(join(dir, "args"), "utf8"), "-t -F /tmp/none.conf berth-boat-bx_aaaaaaaa\n-t work\n")
+      assert.strictEqual(readFileSync(join(dir, "args"), "utf8"), "-t -F /tmp/none.conf berth-boat-bx_aaaaaaaa\nwork\n")
     }))
 
   it.live("a missing ssh binary is SshSetupFailed, not a crash", () =>

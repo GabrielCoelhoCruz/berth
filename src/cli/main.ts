@@ -139,7 +139,7 @@ const web = Command.make(
 ).pipe(Command.withDescription("The same panel in your browser, served on 127.0.0.1"))
 
 const berth = Command.make("berth", {}, () => runPanel).pipe(
-  Command.withDescription("One panel for your cloud sandboxes. Run with no command to open the panel."),
+  Command.withDescription("One panel for your dev machines: ssh hosts and cloud sandboxes. Run with no command to open the panel."),
   Command.withSubcommands([list, open, apps, web, setup])
 )
 

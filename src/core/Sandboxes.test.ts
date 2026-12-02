@@ -123,6 +123,25 @@ describe("Sandboxes.act", () => {
       assert.isAtLeast(gets, 3)
     }))
 
+  it.effect("a rate limit that says retry in 0 s still waits the poll interval, so berth does not hammer the API", () =>
+    Effect.gen(function*() {
+      const fake = yield* makeFakeProvider([machine("f1", "stopped")], { transition: "3 seconds" })
+      let gets = 0
+      const limited: ProviderShape = {
+        ...fake,
+        get: (id) => (gets++, gets >= 2 && gets <= 50 ? Effect.fail(new RateLimited({ provider: "fake", retryAfterMs: 0 })) : fake.get(id))
+      }
+      const { layer } = setup([limited])
+      const fiber = yield* Sandboxes.use((s) => s.act({ provider: "fake", id: "f1" }, "resume")).pipe(
+        Effect.provide(layer),
+        Effect.forkChild
+      )
+      yield* TestClock.adjust("3 seconds")
+      // Poll every 1 s: about 3 tries in 3 s, not 49.
+      assert.isBelow(gets, 6)
+      yield* Fiber.interrupt(fiber)
+    }))
+
   it.effect("a refusal while polling fails at once with its reason", () =>
     Effect.gen(function*() {
       const fake = yield* makeFakeProvider([machine("f1", "stopped")], { transition: "3 seconds" })

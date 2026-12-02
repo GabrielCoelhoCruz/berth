@@ -18,7 +18,8 @@ const spawnSsh = (binary: string, ref: MachineRef, target: SshTarget) =>
   Effect.acquireUseRelease(
     Effect.try({
       try: () =>
-        Bun.spawn([binary, "-t", ...sshArgs(target)], {
+        // -t only for a config berth wrote; your own config decides RequestTTY.
+        Bun.spawn([binary, ...(target.configFile === null ? [] : ["-t"]), ...sshArgs(target)], {
           stdin: "inherit",
           stdout: "inherit",
           stderr: "inherit",

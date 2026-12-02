@@ -87,7 +87,7 @@ export const ActionFailure = Schema.Union([
 export const describeFailure = (failure: ActionFailure): string => {
   switch (failure._tag) {
     case "ProviderNotConfigured":
-      return `${failure.provider}: no API key`
+      return `${failure.provider}: not turned on (see berth --help and the README)`
     case "ProviderAuthFailed":
       return `${failure.provider}: the API key was refused`
     case "ProviderUnavailable":
