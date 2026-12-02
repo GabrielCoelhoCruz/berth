@@ -6,7 +6,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -25,6 +25,15 @@ jobs:
       - run: bun run test
       - run: bun scripts/build.ts
       - run: BERTH_FAKE=1 BERTH_SSH_HOSTS=false ./dist/berth-* list
+      # The binary must not run a bunfig.toml preload or read a .env from the current directory.
+      - run: |
+          mkdir -p /tmp/untrusted && cd /tmp/untrusted
+          printf 'preload = ["./pre.ts"]\n' > bunfig.toml
+          printf 'console.log("PRELOAD RAN")\n' > pre.ts
+          printf 'BERTH_FAKE=1\n' > .env
+          out=$(BERTH_SSH_HOSTS=false "$GITHUB_WORKSPACE"/dist/berth-* list 2>&1)
+          echo "$out"
+          ! echo "$out" | grep -q -e "PRELOAD RAN" -e fk_api
       - uses: actions/upload-artifact@v4
         with:
           name: berth-${{ matrix.os }}
@@ -33,11 +42,17 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    # Only this job, which runs no project code, may write the release.
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      # The licenses go with the binaries: berth's own and the vendored Effect UI notice.
+      - run: cp LICENSE dist/LICENSE && cp vendor/README.md dist/THIRD_PARTY.md
       - run: cd dist && sha256sum berth-* > SHA256SUMS
       - env:
           GH_TOKEN: ${{ github.token }}

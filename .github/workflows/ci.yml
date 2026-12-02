@@ -23,3 +23,12 @@ jobs:
       # The binary embeds the browser panel; list the demo machines with it.
       - run: bun scripts/build.ts
       - run: BERTH_FAKE=1 BERTH_SSH_HOSTS=false ./dist/berth-* list
+      # The binary must not run a bunfig.toml preload or read a .env from the current directory.
+      - run: |
+          mkdir -p /tmp/untrusted && cd /tmp/untrusted
+          printf 'preload = ["./pre.ts"]\n' > bunfig.toml
+          printf 'console.log("PRELOAD RAN")\n' > pre.ts
+          printf 'BERTH_FAKE=1\n' > .env
+          out=$(BERTH_SSH_HOSTS=false "$GITHUB_WORKSPACE"/dist/berth-* list 2>&1)
+          echo "$out"
+          ! echo "$out" | grep -q -e "PRELOAD RAN" -e fk_api

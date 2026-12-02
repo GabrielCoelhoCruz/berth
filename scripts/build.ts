@@ -25,7 +25,9 @@ const arch = process.arch === "x64" ? "x64" : process.arch
 const outfile = `${root}dist/berth-${os}-${arch}`
 const cli = await Bun.build({
   entrypoints: [`${root}src/cli/main.ts`],
-  compile: { outfile },
+  // berth runs in any directory, often one you do not trust: it must not
+  // read a bunfig.toml (preload scripts) or a .env from there.
+  compile: { outfile, autoloadBunfig: false, autoloadDotenv: false },
   define: {
     BERTH_CLIENT_JS: JSON.stringify(clientJs),
     // The Linux binaries are for glibc. OpenTUI reads this at run time to pick
