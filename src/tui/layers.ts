@@ -34,7 +34,7 @@ const spawnSsh = (binary: string, ref: MachineRef, target: SshTarget) =>
   )
 
 // The tty sends Ctrl-C to the whole foreground process group, so berth gets it
-// too while ssh runs. Park every SIGINT listener until ssh exits (spike R2).
+// too while ssh runs. Park every SIGINT listener until ssh exits.
 const shieldSigint = Effect.acquireRelease(
   Effect.sync(() => {
     const saved = process.listeners("SIGINT")

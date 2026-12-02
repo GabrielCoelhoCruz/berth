@@ -4,7 +4,7 @@ One terminal panel for your cloud sandboxes. Pick a machine and press Enter: ber
 
 Built with [Effect](https://effect.website) v4 and [Effect UI](https://github.com/Effect-TS/ui) (terminal host, OpenTUI).
 
-Status: early. Providers: boat. InstaBox is next.
+Status: early (v0.1). Providers: boat.
 
 ## Run
 
@@ -105,4 +105,8 @@ bun run check   # tsc
 bun run test    # vitest under Bun (story, layer and real-frame tests)
 ```
 
-Effect UI is not on npm yet. The four `@effect/ui*` packages come from the pinned snapshot `2f268dc` in `vendor/`, with `effect` 4.1.7.
+Effect UI is not on npm yet. The two `@effect/ui*` packages come from the pinned snapshot `2f268dc` in `vendor/` (see [vendor/README.md](vendor/README.md)), with `effect` 4.1.7.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

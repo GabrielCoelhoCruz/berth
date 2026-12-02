@@ -139,7 +139,7 @@ const berth = Command.make("berth", {}, () => runPanel).pipe(
 )
 
 berth.pipe(
-  Command.run({ version: "0.0.0" }),
+  Command.run({ version: "0.1.0" }),
   Effect.provide(Layer.mergeAll(SandboxesLive, SshRunnerPlain, AppsLive, SshIncludeLive).pipe(Layer.provideMerge(BunServices.layer))),
   BunRuntime.runMain
 )

@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const ProviderId = Schema.Literals(["boat", "instabox", "fake"])
+export const ProviderId = Schema.Literals(["boat", "fake"])
 export type ProviderId = typeof ProviderId.Type
 
 export const MachineRef = Schema.Struct({

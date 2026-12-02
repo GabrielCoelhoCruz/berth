@@ -48,7 +48,7 @@ export const PanelModel = Schema.Struct({
 })
 export type PanelModel = typeof PanelModel.Type
 
-// One Message for every host (see the R1 spike): a host ignores the tags it has no key for.
+// One Message for every host: a host ignores the tags it has no key for.
 // `ref: null` acts on the selected row (a key); a ref acts on that row (a row's button).
 const Target = { ref: Schema.NullOr(MachineRef) }
 

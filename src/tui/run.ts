@@ -7,7 +7,7 @@ import { Sandboxes } from "#core/Sandboxes"
 import { commandLayers, SshRunnerOpenTui } from "./layers.ts"
 import { PanelNoDeps } from "./Panel.ts"
 
-// Owns the renderer, so `ssh` can take the terminal and give it back (spike R2).
+// Owns the renderer, so `ssh` can take the terminal and give it back.
 export const runPanel = Effect.gen(function*() {
   const sandboxes = yield* Sandboxes
   const apps = yield* Apps
