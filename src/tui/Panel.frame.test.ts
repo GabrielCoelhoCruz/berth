@@ -47,13 +47,25 @@ const layers = (opened: Array<string>) =>
     return commandLayers.pipe(Layer.provide(Layer.mergeAll(sandboxes, runner, opener)))
   })
 
+// OpenTUI refuses a capture with OutputBusy while it is writing a frame (seen
+// under load, also before berth 0.1); that poll then sees no frame and tries again.
+const capture = (app: { readonly captureFrame: () => string }): string => {
+  try {
+    return app.captureFrame()
+  } catch (error) {
+    if (String(error).includes("OutputBusy")) return ""
+    throw error
+  }
+}
+
 const waitForFrame = (app: { readonly captureFrame: () => string }, text: string) =>
   Effect.gen(function*() {
     for (let i = 0; i < 100; i++) {
-      if (app.captureFrame().includes(text)) return app.captureFrame()
+      const frame = capture(app)
+      if (frame.includes(text)) return frame
       yield* Effect.sleep("20 millis")
     }
-    return assert.fail(`frame never showed ${JSON.stringify(text)}:\n${app.captureFrame()}`)
+    return assert.fail(`frame never showed ${JSON.stringify(text)}:\n${capture(app)}`)
   })
 
 describe("Panel in a real terminal frame", () => {
@@ -78,6 +90,6 @@ describe("Panel in a real terminal frame", () => {
       yield* app.pressKey("g")
       yield* waitForFrame(app, "opened api-refactor in Ghostty")
       assert.deepStrictEqual(opened, ["berth-fake-fk_b", "ghostty berth-fake-fk_a"])
-      assert.include(app.captureFrame(), "g Ghostty  a app")
+      assert.include(yield* waitForFrame(app, "g Ghostty  a app"), "g Ghostty  a app")
     }).pipe(Effect.scoped))
 })
