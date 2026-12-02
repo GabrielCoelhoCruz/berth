@@ -199,7 +199,7 @@ describe("Sandboxes.prepareSsh", () => {
         list: Effect.succeed([]),
         get: (id) => Effect.succeed({ ...machine(id, "host"), ref: { provider: "ssh", id } }),
         act: (id, action) => Effect.sync(() => void acts.push(`${id}:${action}`)),
-        ssh: { kind: "user-config", configFile: "/Users/me/.ssh/config" }
+        ssh: { kind: "user-config" }
       }
       const written: Array<string> = []
       const noKey = Layer.succeed(SshConfig)({
@@ -210,7 +210,7 @@ describe("Sandboxes.prepareSsh", () => {
         Layer.provide(Layer.mergeAll(Providers.layerFrom([host]), noKey))
       )
       const target = yield* Sandboxes.use((s) => s.prepareSsh({ provider: "ssh", id: "work" })).pipe(Effect.provide(layer))
-      assert.deepStrictEqual(target, { alias: "work", configFile: "/Users/me/.ssh/config" })
+      assert.deepStrictEqual(target, { alias: "work", configFile: null })
       assert.deepStrictEqual(acts, [])
       assert.deepStrictEqual(written, [])
     }))

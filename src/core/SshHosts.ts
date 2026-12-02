@@ -97,6 +97,6 @@ export const makeSshHostsProvider = (options: { readonly home: string }) =>
             : Effect.fail(new MachineNotFound({ ref: { provider: "ssh", id } }))),
       act: (id, action) =>
         Effect.fail(new ActionNotAllowed({ ref: { provider: "ssh", id }, action, detail: "berth cannot wake or stop an ssh host" })),
-      ssh: { kind: "user-config", configFile: path.join(options.home, ".ssh", "config") }
+      ssh: { kind: "user-config" }
     } satisfies ProviderShape
   })

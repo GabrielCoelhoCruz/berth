@@ -39,4 +39,4 @@ export type SshRoute =
     ) => Effect.Effect<SshAccess, ProviderFailure | MachineNotFound | SshSetupFailed>
   }
   // The machine id is a Host in your own ssh config; ssh reads that config as it is.
-  | { readonly kind: "user-config"; readonly configFile: string }
+  | { readonly kind: "user-config" }

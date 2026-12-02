@@ -122,7 +122,7 @@ export class Sandboxes extends Context.Service<Sandboxes, {
             const machine = yield* provider.get(ref.id)
             // A Host from your ssh config: ssh reads your config as it is.
             if (provider.ssh.kind === "user-config") {
-              return { alias: ref.id, configFile: provider.ssh.configFile } satisfies SshTarget
+              return { alias: ref.id, configFile: null } satisfies SshTarget
             }
             if (machine.status === "starting") {
               yield* waitFor(provider, ref, "resume")

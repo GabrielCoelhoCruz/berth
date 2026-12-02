@@ -9,7 +9,7 @@ import type { AppInfo } from "#domain/App"
 import { OpenFailed } from "#domain/errors"
 import type { MachineRef } from "#domain/Machine"
 import { childEnv } from "./childEnv.ts"
-import type { SshTarget } from "./SshConfig.ts"
+import { sshArgs, type SshTarget } from "./SshConfig.ts"
 
 export interface AppOpener {
   readonly id: string
@@ -59,7 +59,7 @@ export const makeApps = (options: {
 export const shellQuote = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`
 
 const sshCommand = (ssh: string, target: SshTarget) =>
-  `${shellQuote(ssh)} -F ${shellQuote(target.configFile)} ${shellQuote(target.alias)}`
+  [ssh, ...sshArgs(target)].map((word) => (word === "-F" ? word : shellQuote(word))).join(" ")
 
 // `open` and `osascript` end when macOS has done the work. macOS may first
 // ask the user for permission, so they get time to answer.
@@ -212,9 +212,7 @@ export const makeGhosttyOpener = (options: MacOptions & { readonly launcher?: st
         "--initial-window=true",
         "-e",
         ssh,
-        "-F",
-        target.configFile,
-        target.alias
+        ...sshArgs(target)
       ], { wait: options.waitAtMost ?? DEFAULT_WAIT })
   )
 
@@ -326,13 +324,14 @@ export const makeCommandOpener = (
     open: (ref, target) =>
       resolveSsh(ref).pipe(
         Effect.flatMap((ssh) => {
-          const values: Record<string, string> = {
-            ssh,
-            config: target.configFile,
-            alias: target.alias,
-            command: sshCommand(ssh, target)
-          }
-          const argv = spec.argv.map((arg) => arg.replace(/\{(ssh|config|alias|command)\}/g, (_, name: string) => values[name]!))
+          const values: Record<string, string> = { ssh, alias: target.alias, command: sshCommand(ssh, target) }
+          // `{target}` alone is the ssh arguments (`-F <config> <alias>` or `<alias>`);
+          // the other placeholders fill in inside any argument.
+          const argv = spec.argv.flatMap((arg) =>
+            arg === "{target}"
+              ? sshArgs(target)
+              : [arg.replace(/\{(ssh|alias|command)\}/g, (_, name: string) => values[name]!)]
+          )
           return launch(fail(ref), argv, { grace: options.grace ?? Duration.seconds(3) })
         }),
         Effect.as(null)

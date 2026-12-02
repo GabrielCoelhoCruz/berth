@@ -4,11 +4,17 @@ import { type MachineRef } from "#domain/Machine"
 import { SshSetupFailed } from "#domain/errors"
 import type { SshAccess } from "./Provider.ts"
 
-// What `ssh -F <configFile> <alias>` needs to reach one machine.
+// What ssh needs to reach one machine. `configFile` is the config berth wrote
+// for it, or null for a Host in your own ssh config: then ssh finds that config
+// itself, with its usual permission checks and /etc/ssh/ssh_config.
 export interface SshTarget {
   readonly alias: string
-  readonly configFile: string
+  readonly configFile: string | null
 }
+
+// The ssh arguments after the options: `-F <configFile> <alias>`, or `<alias>`.
+export const sshArgs = (target: SshTarget): Array<string> =>
+  target.configFile === null ? [target.alias] : ["-F", target.configFile, target.alias]
 
 export const renderSshConfig = (options: {
   readonly alias: string
@@ -43,7 +49,10 @@ const SAFE_PATH = /^[^"\u0000-\u001f]+$/
 export class SshConfig extends Context.Service<SshConfig, {
   // The public key berth sends to a provider for this machine.
   readonly publicKey: (ref: MachineRef) => Effect.Effect<string, SshSetupFailed>
-  readonly write: (ref: MachineRef, access: SshAccess) => Effect.Effect<SshTarget, SshSetupFailed>
+  readonly write: (
+    ref: MachineRef,
+    access: SshAccess
+  ) => Effect.Effect<SshTarget & { readonly configFile: string }, SshSetupFailed>
 }>()("berth/SshConfig") {
   static readonly layer = (paths: { readonly dir: string; readonly identityFile: string }) =>
     Layer.effect(

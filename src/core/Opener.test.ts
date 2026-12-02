@@ -67,6 +67,14 @@ describe("Ghostty opener", () => {
       ])
     }))
 
+  it.live("a host from your ssh config runs plain ssh <alias>, so ssh checks that config as usual", () =>
+    Effect.gen(function*() {
+      const launcher = fakeLauncher(0)
+      const opener = makeGhosttyOpener({ ...mac, launcher: launcher.file })
+      yield* opener.open({ provider: "ssh", id: "work" }, { alias: "work", configFile: null })
+      assert.deepStrictEqual(launcher.argv().slice(-3), ["-e", "/usr/bin/ssh", "work"])
+    }))
+
   it.live("an error from macOS is OpenFailed with its reason", () =>
     Effect.gen(function*() {
       const launcher = fakeLauncher(1, { stderr: "Unable to find application named 'Ghostty'" })
@@ -157,7 +165,7 @@ describe("T3 Code opener", () => {
       const opener = makeT3CodeOpener({ ...mac, launcher: launcher.file, includeConfigured: Effect.succeed(false) })
       const host = { provider: "ssh" as const, id: "work" }
       yield* opener.check(host)
-      const next = yield* opener.open(host, { alias: "work", configFile: "/Users/me/.ssh/config" })
+      const next = yield* opener.open(host, { alias: "work", configFile: null })
       assert.include(next ?? "", "pick work")
     }))
 
@@ -169,11 +177,11 @@ describe("T3 Code opener", () => {
 })
 
 describe("command opener (apps.json)", () => {
-  it.live("fills {ssh}, {config}, {alias} and {command} in each argument", () =>
+  it.live("fills {ssh}, {alias} and {command} in each argument; {target} is the ssh arguments", () =>
     Effect.gen(function*() {
       const launcher = fakeLauncher(0)
       const opener = makeCommandOpener(
-        { id: "wezterm", label: "WezTerm", argv: [launcher.file, "start", "--", "{ssh}", "-F", "{config}", "{alias}", "x={command}"] },
+        { id: "wezterm", label: "WezTerm", argv: [launcher.file, "start", "--", "{ssh}", "{target}", "a={alias}", "x={command}"] },
         { findSsh: () => "/usr/bin/ssh" }
       )
       assert.strictEqual(yield* opener.open(ref, target), null)
@@ -184,8 +192,20 @@ describe("command opener (apps.json)", () => {
         "-F",
         "/tmp/my dir/berth-fake-fk_api.conf",
         "berth-fake-fk_api",
+        "a=berth-fake-fk_api",
         "x='/usr/bin/ssh' -F '/tmp/my dir/berth-fake-fk_api.conf' 'berth-fake-fk_api'"
       ])
+    }))
+
+  it.live("for a host from your ssh config, {target} and {command} have no -F", () =>
+    Effect.gen(function*() {
+      const launcher = fakeLauncher(0)
+      const opener = makeCommandOpener(
+        { id: "wezterm", label: "WezTerm", argv: [launcher.file, "{ssh}", "{target}", "x={command}"] },
+        { findSsh: () => "/usr/bin/ssh" }
+      )
+      yield* opener.open({ provider: "ssh", id: "work" }, { alias: "work", configFile: null })
+      assert.deepStrictEqual(launcher.argv(), ["/usr/bin/ssh", "work", "x='/usr/bin/ssh' 'work'"])
     }))
 
   it.live("an app that keeps running (its own terminal) counts as opened after a short wait", () =>

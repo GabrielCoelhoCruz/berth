@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { assert, describe, it } from "@effect/vitest"
@@ -22,6 +22,18 @@ describe("SshRunner", () => {
     Effect.gen(function*() {
       const runner = makeSshRunner({ binary: fakeSsh(255) })
       assert.strictEqual(yield* runner.run(ref, target), 255)
+    }))
+
+  it.live("passes -F only for a machine berth wrote a config for", () =>
+    Effect.gen(function*() {
+      const dir = mkdtempSync(join(tmpdir(), "berth-ssh-args-"))
+      const file = join(dir, "ssh")
+      writeFileSync(file, `#!/bin/sh\necho "$@" >> "${dir}/args"\n`)
+      chmodSync(file, 0o755)
+      const runner = makeSshRunner({ binary: file })
+      yield* runner.run(ref, target)
+      yield* runner.run({ provider: "ssh", id: "work" }, { alias: "work", configFile: null })
+      assert.strictEqual(readFileSync(join(dir, "args"), "utf8"), "-t -F /tmp/none.conf berth-boat-bx_aaaaaaaa\n-t work\n")
     }))
 
   it.live("a missing ssh binary is SshSetupFailed, not a crash", () =>

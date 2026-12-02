@@ -4,7 +4,7 @@ import { describeFailure, SshSetupFailed } from "#domain/errors"
 import type { MachineRef } from "#domain/Machine"
 import { childEnv } from "#core/childEnv"
 import { Sandboxes } from "#core/Sandboxes"
-import type { SshTarget } from "#core/SshConfig"
+import { sshArgs, type SshTarget } from "#core/SshConfig"
 import { OpenMachine, PanelMessage } from "#panel/Panel"
 import { sharedCommands } from "../app/commands.ts"
 
@@ -18,7 +18,7 @@ const spawnSsh = (binary: string, ref: MachineRef, target: SshTarget) =>
   Effect.acquireUseRelease(
     Effect.try({
       try: () =>
-        Bun.spawn([binary, "-F", target.configFile, "-t", target.alias], {
+        Bun.spawn([binary, "-t", ...sshArgs(target)], {
           stdin: "inherit",
           stdout: "inherit",
           stderr: "inherit",

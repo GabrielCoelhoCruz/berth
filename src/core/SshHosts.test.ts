@@ -93,7 +93,7 @@ describe("ssh hosts provider", () => {
     withHome({ ".ssh/config": "Host work\n" }, (home) =>
       Effect.gen(function*() {
         const provider = yield* makeSshHostsProvider({ home }).pipe(Effect.provide(platform))
-        assert.deepStrictEqual(provider.ssh, { kind: "user-config", configFile: `${home}/.ssh/config` })
+        assert.deepStrictEqual(provider.ssh, { kind: "user-config" })
       })))
 
   it.effect("a new Host shows on the next list, with no restart", () =>
