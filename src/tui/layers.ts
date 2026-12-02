@@ -2,6 +2,7 @@ import type * as OT from "@opentui/core"
 import { Context, Effect, Layer, Semaphore } from "effect"
 import { describeFailure, SshSetupFailed } from "#domain/errors"
 import type { MachineRef } from "#domain/Machine"
+import { childEnv } from "#core/childEnv"
 import { Apps } from "#core/Opener"
 import { Sandboxes } from "#core/Sandboxes"
 import type { SshTarget } from "#core/SshConfig"
@@ -20,7 +21,8 @@ const spawnSsh = (binary: string, ref: MachineRef, target: SshTarget) =>
         Bun.spawn([binary, "-F", target.configFile, "-t", target.alias], {
           stdin: "inherit",
           stdout: "inherit",
-          stderr: "inherit"
+          stderr: "inherit",
+          env: childEnv()
         }),
       catch: (cause) => new SshSetupFailed({ ref, detail: `cannot start ${binary}: ${String(cause)}` })
     }),

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { Context, Effect, FileSystem, Layer, Path } from "effect"
+import { Context, Effect, FileSystem, Layer, Option, Path } from "effect"
 import { type MachineRef } from "#domain/Machine"
 import { SshSetupFailed } from "#domain/errors"
 import type { SshAccess } from "./Provider.ts"
@@ -86,10 +86,21 @@ export class SshConfig extends Context.Service<SshConfig, {
             const knownHostsFile = path.join(options.dir, `${alias}.${keyId}.known_hosts`)
             const io = (detail: string) => Effect.mapError(() => new SshSetupFailed({ ref, detail }))
 
-            // A new directory is private. An existing one keeps its mode: it may be shared.
+            // A new directory is private. An existing one keeps its mode, but only
+            // you may write to it: another user could replace a config or a host key pin.
             const exists = yield* fs.exists(options.dir).pipe(io(`cannot read ${options.dir}`))
             if (!exists) {
               yield* fs.makeDirectory(options.dir, { recursive: true, mode: 0o700 }).pipe(io(`cannot create ${options.dir}`))
+            }
+            const info = yield* fs.stat(options.dir).pipe(io(`cannot read ${options.dir}`))
+            const notMine = Option.isSome(info.uid) && info.uid.value !== process.getuid?.()
+            const problem = notMine
+              ? `${options.dir} belongs to another user`
+              : (info.mode & 0o022) !== 0
+              ? `other users can write to ${options.dir}; run chmod 700 on it`
+              : null
+            if (problem !== null) {
+              return yield* Effect.fail(new SshSetupFailed({ ref, detail: `${problem}, or set BERTH_SSH_DIR to a private directory` }))
             }
             // Write each file under a temporary name, then rename it, so ssh never reads half a file.
             const writePrivate = (file: string, text: string) => {

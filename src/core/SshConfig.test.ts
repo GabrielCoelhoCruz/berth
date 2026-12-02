@@ -114,6 +114,24 @@ describe("SshConfig", () => {
       assert.strictEqual(info.mode & 0o777, 0o755)
     }).pipe(Effect.scoped, Effect.provide(platform)))
 
+  it.effect("refuses a directory other users can write: they could replace a config or a host key pin", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      yield* fs.writeFileString(`${dir}/id_test.pub`, "ssh-ed25519 PUBKEY me@mac\n")
+      for (const mode of [0o777, 0o775]) {
+        yield* fs.makeDirectory(`${dir}/open`, { recursive: true })
+        yield* fs.chmod(`${dir}/open`, mode)
+        const error = yield* SshConfig.use((ssh) => ssh.write({ provider: "boat", id: "bx_aaaaaaaa" }, access)).pipe(
+          Effect.provide(SshConfig.layer({ dir: `${dir}/open`, identityFile: `${dir}/id_test` })),
+          Effect.flip
+        )
+        assert.strictEqual(error._tag, "SshSetupFailed")
+        assert.include(error.detail, "other users can write")
+        assert.isFalse(yield* fs.exists(`${dir}/open/berth-boat-bx_aaaaaaaa.conf`))
+      }
+    }).pipe(Effect.scoped, Effect.provide(platform)))
+
   it.effect("refuses a path with a quote, which ssh cannot parse", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem

@@ -8,6 +8,7 @@ import { Context, Duration, Effect, Option, Schema } from "effect"
 import type { AppInfo } from "#domain/App"
 import { OpenFailed } from "#domain/errors"
 import type { MachineRef } from "#domain/Machine"
+import { childEnv } from "./childEnv.ts"
 import type { SshTarget } from "./SshConfig.ts"
 
 export interface AppOpener {
@@ -67,6 +68,8 @@ const DEFAULT_WAIT = Duration.seconds(60)
 // osascript's error when the user refused Automation for the app that runs berth.
 const NOT_AUTHORIZED = "-1743"
 
+const STDERR_LIMIT = 64 * 1024
+
 // How long to wait for a launcher:
 // - wait: it must exit with 0 within this time, or the open failed.
 // - grace: a launcher still running after this time is the app itself (a
@@ -89,6 +92,7 @@ const launch = (
         try: () =>
           Bun.spawn([...argv], {
             stdin: options.stdin === undefined ? "ignore" : new Blob([options.stdin]),
+            env: childEnv(),
             stdout: "ignore",
             stderr: "pipe"
           }),
@@ -100,12 +104,15 @@ const launch = (
           // running, and a detached app may never close its stderr.
           const reader = proc.stderr.getReader()
           const chunks: Array<Uint8Array> = []
+          let size = 0
           const drained = (async () => {
             try {
               for (;;) {
                 const { value, done } = await reader.read()
                 if (done) return
-                chunks.push(value)
+                // Keep the start of the message; a noisy launcher cannot fill memory.
+                if (size < STDERR_LIMIT) chunks.push(value)
+                size += value.length
               }
             } catch {
               // Cancelled.
@@ -129,7 +136,7 @@ const launch = (
           yield* Effect.promise(() => drained).pipe(Effect.timeoutOption("1 second"))
           yield* stopReading
           if (exited.value === 0) return
-          const text = Buffer.concat(chunks).toString("utf8").trim()
+          const text = Buffer.concat(chunks).subarray(0, STDERR_LIMIT).toString("utf8").trim()
           if (text.includes(NOT_AUTHORIZED)) {
             return yield* Effect.fail(fail(
               "macOS does not let the app that runs berth control it; allow it in System Settings > Privacy & Security > Automation"

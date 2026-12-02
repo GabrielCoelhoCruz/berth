@@ -259,6 +259,35 @@ describe("command opener (apps.json)", () => {
     }))
 })
 
+describe("child environment", () => {
+  it.live("an app from apps.json does not get the provider key berth started with", () =>
+    Effect.gen(function*() {
+      const dir = mkdtempSync(join(tmpdir(), "berth-env-"))
+      const out = join(dir, "env.txt")
+      const script = join(dir, "run.ts")
+      writeFileSync(
+        script,
+        [
+          `import { Effect } from "effect"`,
+          `import { makeCommandOpener } from ${JSON.stringify(new URL("./Opener.ts", import.meta.url).pathname)}`,
+          `const opener = makeCommandOpener({ id: "sh", label: "Sh", argv: ["/bin/sh", "-c", ${JSON.stringify(`env > ${out}`)}] }, { findSsh: () => "/usr/bin/ssh" })`,
+          `await Effect.runPromise(opener.open({ provider: "fake", id: "x" }, { alias: "a", configFile: "/tmp/a.conf" }))`,
+          ""
+        ].join("\n")
+      )
+      const proc = Bun.spawn(["bun", script], {
+        cwd: new URL("../..", import.meta.url).pathname,
+        env: { ...process.env, BOAT_API_KEY: "not-for-apps" },
+        stdout: "ignore",
+        stderr: "ignore"
+      })
+      assert.strictEqual(yield* Effect.promise(() => proc.exited), 0)
+      const env = readFileSync(out, "utf8")
+      assert.notInclude(env, "not-for-apps")
+      assert.include(env, "PATH=")
+    }))
+})
+
 describe("apps.json", () => {
   it("reads valid apps and reports each bad one in one line", () => {
     const result = appsFromConfig(

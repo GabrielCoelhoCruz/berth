@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url"
 import { BunHttpServer } from "@effect/platform-bun"
 import { Console, Effect, Layer } from "effect"
 import { HttpRouter } from "effect/http"
+import { childEnv } from "#core/childEnv"
 import { webApp } from "./server.ts"
 
 // Bundles the browser entry once, when the server starts. A build error stops
@@ -32,7 +33,8 @@ const openInBrowser = (url: string) =>
       const proc = Bun.spawn(["/usr/bin/osascript", "-"], {
         stdin: new Blob([`open location ${JSON.stringify(url)}\n`]),
         stdout: "ignore",
-        stderr: "ignore"
+        stderr: "ignore",
+        env: childEnv()
       })
       return (await proc.exited) === 0
     } catch {
