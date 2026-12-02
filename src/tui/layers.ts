@@ -3,10 +3,10 @@ import { Context, Effect, Layer, Semaphore } from "effect"
 import { describeFailure, SshSetupFailed } from "#domain/errors"
 import type { MachineRef } from "#domain/Machine"
 import { childEnv } from "#core/childEnv"
-import { Apps } from "#core/Opener"
 import { Sandboxes } from "#core/Sandboxes"
 import type { SshTarget } from "#core/SshConfig"
-import { ChangeMachineState, LaunchMachine, ListApps, ListMachines, OpenMachine, PanelMessage, RefreshMachines } from "#panel/Panel"
+import { OpenMachine, PanelMessage } from "#panel/Panel"
+import { sharedCommands } from "../app/commands.ts"
 
 // Runs an interactive `ssh` and returns its exit code.
 export class SshRunner extends Context.Service<SshRunner, {
@@ -117,20 +117,6 @@ export const SshRunnerOpenTui = (renderer: OT.CliRenderer) => {
   )
 }
 
-export const ChangeMachineStateLive = ChangeMachineState.toLayer(
-  Effect.gen(function*() {
-    const sandboxes = yield* Sandboxes
-    return ({ provider, id, action }) =>
-      sandboxes.act({ provider, id }, action).pipe(
-        Effect.match({
-          onSuccess: () => PanelMessage.SucceededChangeMachineState({ ref: { provider, id }, action }),
-          onFailure: (failure) =>
-            PanelMessage.FailedChangeMachineState({ ref: { provider, id }, action, message: describeFailure(failure) })
-        })
-      )
-  })
-)
-
 const OpenMachineLive = OpenMachine.toLayer(
   Effect.gen(function*() {
     const sandboxes = yield* Sandboxes
@@ -146,50 +132,5 @@ const OpenMachineLive = OpenMachine.toLayer(
   })
 )
 
-export const LaunchMachineLive = LaunchMachine.toLayer(
-  Effect.gen(function*() {
-    const sandboxes = yield* Sandboxes
-    const apps = yield* Apps
-    // Check first: a launch that cannot work must not wake the machine.
-    return ({ provider, id, app }) =>
-      Effect.gen(function*() {
-        const ref = { provider, id }
-        const opener = yield* apps.find(ref, app)
-        yield* opener.check(ref)
-        const target = yield* sandboxes.prepareSsh(ref)
-        const next = yield* opener.open(ref, target)
-        return { label: opener.label, next }
-      }).pipe(
-        Effect.match({
-          onSuccess: ({ label, next }) => PanelMessage.SucceededLaunchMachine({ ref: { provider, id }, app: label, next }),
-          onFailure: (failure) => PanelMessage.FailedLaunchMachine({ ref: { provider, id }, message: describeFailure(failure) })
-        })
-      )
-  })
-)
-
-const ListMachinesLive = ListMachines.toLayer(
-  Effect.gen(function*() {
-    const sandboxes = yield* Sandboxes
-    return () => sandboxes.listAll
-  })
-)
-
-const ListAppsLive = ListApps.toLayer(
-  Effect.gen(function*() {
-    const apps = yield* Apps
-    return () => Effect.succeed(apps.list)
-  })
-)
-
-const RefreshMachinesLive = RefreshMachines.toLayer(() => Effect.void)
-
-// Every Command and query the panel issues. Needs Sandboxes, SshRunner and Apps.
-export const commandLayers = Layer.mergeAll(
-  ChangeMachineStateLive,
-  OpenMachineLive,
-  LaunchMachineLive,
-  ListMachinesLive,
-  ListAppsLive,
-  RefreshMachinesLive
-)
+// Every Command and query the terminal panel issues. Needs Sandboxes, SshRunner and Apps.
+export const commandLayers = Layer.mergeAll(sharedCommands, OpenMachineLive)

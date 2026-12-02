@@ -93,7 +93,8 @@ berth runs `ssh -F ~/.ssh/berth/<alias>.conf <alias>`, and the host key from the
 src/domain   Schemas and typed errors
 src/core     Provider interface, boat and fake providers, Sandboxes (list, act and wait, prepare ssh), SshConfig, SshInclude, Opener (apps)
 src/panel    The panel's Model, Messages, queries and Commands. Host-neutral: both panels share it.
-src/tui      The OpenTUI component, the Command layers, ssh handoff
+src/app      Live layers: providers, apps, and the Commands both panels run (commands.ts)
+src/tui      The OpenTUI component and the ssh handoff (OpenMachine)
 src/web      The browser component, its HTTP Command layers, and the `berth web` server
 src/cli      Entry: `berth`, `list`, `open`, `apps`, `setup ssh`, `web`
 ```

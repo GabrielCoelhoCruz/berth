@@ -7,7 +7,7 @@ import { AppInfo } from "#domain/App"
 import { ChangeMachineState, LaunchMachine, PanelMessage, Snapshot } from "#panel/Panel"
 import { Apps } from "#core/Opener"
 import { Sandboxes } from "#core/Sandboxes"
-import { ChangeMachineStateLive, LaunchMachineLive } from "../tui/layers.ts"
+import { ChangeMachineStateLive, LaunchMachineLive } from "../app/commands.ts"
 import { ChangeArgs, LaunchArgs, Paths, TOKEN_HEADER } from "./protocol.ts"
 import { page } from "./page.ts"
 
