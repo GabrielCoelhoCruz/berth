@@ -6,9 +6,13 @@ import { HttpRouter } from "effect/http"
 import { childEnv } from "#core/childEnv"
 import { webApp } from "./server.ts"
 
-// Bundles the browser entry once, when the server starts. A build error stops
-// `berth web` with the reason, before it prints a URL.
-const buildClient = Effect.tryPromise({
+// The browser bundle. A compiled binary has no source files, so scripts/build.ts
+// puts the bundle in BERTH_CLIENT_JS. From source, berth bundles the browser
+// entry when the server starts; a build error stops `berth web` with the
+// reason, before it prints a URL.
+declare const BERTH_CLIENT_JS: string | undefined
+
+const bundleClient = Effect.tryPromise({
   try: async () => {
     const result = await Bun.build({
       entrypoints: [fileURLToPath(new URL("./main.ts", import.meta.url))],
@@ -23,6 +27,8 @@ const buildClient = Effect.tryPromise({
   },
   catch: (cause) => new Error(`cannot build the browser panel: ${String(cause)}`)
 })
+
+const buildClient = typeof BERTH_CLIENT_JS === "string" ? Effect.succeed(BERTH_CLIENT_JS) : bundleClient
 
 // Opens the URL in the default browser. The script goes through stdin, so the
 // token is never in a process argument list (`ps` shows those to every user).
