@@ -1,8 +1,20 @@
-import { Context, Duration, Effect, Layer } from "effect"
+import { Context, Duration, Effect, Layer, Ref, Schedule } from "effect"
 import { isOn, type Machine, type MachineAction, type MachineRef, type MachineStatus, type ProviderId, targetStatus } from "#domain/Machine"
-import { type ActionFailure, ActionNotAllowed, describeFailure, ProviderNotConfigured, WaitTimedOut } from "#domain/errors"
+import {
+  type ActionFailure,
+  ActionNotAllowed,
+  describeFailure,
+  type MachineNotFound,
+  type ProviderFailure,
+  ProviderNotConfigured,
+  WaitTimedOut
+} from "#domain/errors"
 import type { ProviderShape } from "./Provider.ts"
 import { SshConfig, type SshTarget } from "./SshConfig.ts"
+
+// A rate limit, no answer or a 5xx may pass on the next try. A 4xx is a refusal.
+const isTemporary = (failure: ProviderFailure | MachineNotFound): boolean =>
+  failure._tag === "RateLimited" || (failure._tag === "ProviderUnavailable" && (failure.status === 0 || failure.status >= 500))
 
 // The providers that have credentials. A provider without a key is left out.
 export class Providers extends Context.Service<Providers, {
@@ -64,43 +76,35 @@ export class Sandboxes extends Context.Service<Sandboxes, {
           Effect.withSpan("Sandboxes.listAll")
         )
 
-        // Polls until the status is one of `wanted`. A rate limit or an outage while
-        // polling waits and tries again; the provider already accepted the action.
-        // Fails at once on `error`, and with WaitTimedOut after `waitAtMost`.
+        // A temporary failure waits and asks again: the provider already
+        // accepted the action. A rate limit waits as long as the provider asks.
+        const retryTemporary = Schedule.spaced(options.pollEvery).pipe(
+          Schedule.modifyDelay(({ duration, input }: Schedule.Metadata<number, ProviderFailure | MachineNotFound>) =>
+            Effect.succeed(
+              input._tag === "RateLimited" && input.retryAfterMs !== null ? Duration.millis(input.retryAfterMs) : duration
+            ))
+        )
+
+        // Polls until the status is one of `wanted`. Fails at once on a refusal
+        // or on `error`, and with WaitTimedOut after `waitAtMost`.
         const waitFor = (provider: ProviderShape, ref: MachineRef, action: MachineAction) =>
           Effect.gen(function*() {
             const wanted = targetStatus[action]
-            let last: MachineStatus = "unknown"
-            const poll: Effect.Effect<Machine, ActionFailure> = Effect.gen(function*() {
-              while (true) {
-                const answer = yield* Effect.result(provider.get(ref.id))
-                if (answer._tag === "Failure") {
-                  const failure = answer.failure
-                  // Retry only what may pass: a rate limit, no answer, or a 5xx. A 4xx is a refusal.
-                  const temporary = failure._tag === "RateLimited" ||
-                    (failure._tag === "ProviderUnavailable" && (failure.status === 0 || failure.status >= 500))
-                  if (!temporary) return yield* Effect.fail(failure)
-                  const wait = failure._tag === "RateLimited" && failure.retryAfterMs !== null
-                    ? Duration.millis(failure.retryAfterMs)
-                    : Duration.fromInputUnsafe(options.pollEvery)
-                  yield* Effect.sleep(wait)
-                  continue
-                }
-                const machine = answer.success
-                last = machine.status
-                if (wanted.includes(machine.status)) return machine
-                if (machine.status === "error") {
-                  return yield* Effect.fail(
-                    new ActionNotAllowed({ ref, action, detail: `machine went to ${machine.providerState}` })
-                  )
-                }
-                yield* Effect.sleep(options.pollEvery)
-              }
-            })
-            return yield* poll.pipe(
+            const last = yield* Ref.make<MachineStatus>("unknown")
+            // A new request on each poll.
+            const check = Effect.suspend(() => provider.get(ref.id)).pipe(
+              Effect.retry({ schedule: retryTemporary, while: isTemporary }),
+              Effect.tap((machine) => Ref.set(last, machine.status)),
+              Effect.filterOrFail(
+                (machine) => machine.status !== "error",
+                (machine) => new ActionNotAllowed({ ref, action, detail: `machine went to ${machine.providerState}` })
+              )
+            )
+            return yield* check.pipe(
+              Effect.repeat({ schedule: Schedule.spaced(options.pollEvery), until: (machine) => wanted.includes(machine.status) }),
               Effect.timeoutOrElse({
                 duration: options.waitAtMost,
-                orElse: () => Effect.fail(new WaitTimedOut({ ref, action, lastStatus: last }))
+                orElse: () => Effect.flatMap(Ref.get(last), (lastStatus) => Effect.fail(new WaitTimedOut({ ref, action, lastStatus })))
               })
             )
           })
