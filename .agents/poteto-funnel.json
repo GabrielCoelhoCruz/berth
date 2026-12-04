@@ -41,7 +41,7 @@
           "principle": "Find the step where a human must still check the work, and let code do it.",
           "decision": "applied",
           "change": "The tmux + sshd E2E, run by hand in each review round so far, runs in CI on macOS and Linux.",
-          "evidence": "See the CI run on the PR. Linux had no hand test before."
+          "evidence": "PR #1 CI run 47243296228: 7 of 7 E2E checks passed on macos-latest and ubuntu-latest, the first Linux run of this flow. PR #2 made the E2E wait for the sshd session instead of retrying keys, which could hide a broken Enter."
         },
         {
           "id": "2116191971714953262",

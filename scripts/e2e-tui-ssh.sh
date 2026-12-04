@@ -64,9 +64,10 @@ check "devbox is selected" "waitfor '› ◇ devbox'"
 tmux send-keys -t $S w
 check "w on an ssh host says berth cannot wake it" "waitfor 'devbox is an ssh host: berth cannot wake or stop it'"
 tmux send-keys -t $S Enter
-# Keys sent before the remote shell is ready can be lost, so ask again until it answers.
-answered() { for _ in {1..5}; do tmux send-keys -t "$S" 'echo E2E-LOGGED-IN-$((40+2))' Enter; waitfor '^E2E-LOGGED-IN-42' && return 0; done; return 1; }
-check "Enter opens ssh and the remote shell answers" answered
+sshdlog() { for _ in {1..50}; do grep -q "$1" "$W/sshd.log" && return 0; sleep 0.2; done; return 1; }
+check "Enter opens an ssh session on devbox" "sshdlog 'Starting session: shell'"
+tmux send-keys -t $S 'echo E2E-LOGGED-IN-$((40+2))' Enter
+check "the remote shell answers" "waitfor '^E2E-LOGGED-IN-42'"
 tmux send-keys -t $S exit Enter
 check "exit returns to the panel" "waitfor '› ◇ devbox'"
 check "berth ran plain ssh devbox, once" "[[ \$(cat $W/shim.log) == 'ssh devbox' ]]"
