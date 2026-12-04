@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # E2E for the terminal panel and the ssh hand-off, with real OpenSSH.
-# Starts a private sshd on 127.0.0.1:2299 (temporary keys), a temporary HOME
-# whose ~/.ssh/config has the host `devbox`, and berth in tmux. Needs tmux and
-# /usr/sbin/sshd. Exit 0 when every check passes.
+# Needs tmux and /usr/sbin/sshd. Exit 0 when every check passes.
 #
 #   scripts/e2e-tui-ssh.sh                       # from source
 #   scripts/e2e-tui-ssh.sh dist/berth-macos-arm64  # a compiled binary
@@ -46,8 +44,7 @@ Host devbox # a comment, not a host
   StrictHostKeyChecking no
   UserKnownHostsFile $W/known_hosts
 EOF
-# Plain ssh reads the config of the real user, not $HOME. This shim logs what
-# berth runs and points ssh at the temporary config.
+# Plain ssh reads the config of the real user, not $HOME.
 cat > $W/bin/ssh <<EOF
 #!/bin/sh
 echo "ssh \$*" >> $W/shim.log
@@ -58,7 +55,6 @@ chmod +x $W/bin/ssh
 failed=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; failed=1; fi; }
 screen() { tmux capture-pane -pt "$S"; }
-# Wait up to 10 s for a pattern on the screen.
 waitfor() { for _ in {1..50}; do screen | grep -qE "$1" && return 0; sleep 0.2; done; return 1; }
 
 tmux new-session -d -s $S -x 120 -y 30 "env HOME=$W/home PATH=$W/bin:$PATH BERTH_FAKE=1 $BERTH"

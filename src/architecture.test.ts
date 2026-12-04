@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
-// Which folders under src/ each folder may import. A folder may import itself.
 const MAY_IMPORT: Record<string, ReadonlyArray<string>> = {
   domain: [],
   core: ["domain"],
@@ -24,8 +23,7 @@ const sourceFiles = (dir: string): Array<string> =>
     return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [path] : []
   })
 
-// The file an import names, or null for a package.
-const internal = (from: string, spec: string): string | null => {
+const importedFile = (from: string, spec: string): string | null => {
   for (const [alias, folder] of Object.entries(ALIAS)) {
     if (spec.startsWith(alias)) return join(SRC, folder, `${spec.slice(alias.length)}.ts`)
   }
@@ -50,7 +48,7 @@ describe("architecture", () => {
         continue
       }
       for (const spec of imports(file)) {
-        const target = internal(file, spec)
+        const target = importedFile(file, spec)
         if (target === null) continue
         const theirs = folder(target)
         if (theirs !== own && !allowed.includes(theirs)) {
@@ -69,7 +67,7 @@ describe("architecture", () => {
       .filter((file) => ["domain", "panel"].includes(folder(file)))
       .flatMap((file) =>
         imports(file)
-          .filter((spec) => internal(file, spec) === null && spec !== "effect" && !spec.startsWith("effect/"))
+          .filter((spec) => importedFile(file, spec) === null && spec !== "effect" && !spec.startsWith("effect/"))
           .map((spec) => `${relative(SRC, file)} imports ${spec}: keep host code in src/tui or src/web`)
       )
     expect(wrong).toEqual([])
@@ -82,7 +80,7 @@ describe("architecture", () => {
       if (seen.has(file)) return
       seen.add(file)
       for (const spec of imports(file)) {
-        const target = internal(file, spec)
+        const target = importedFile(file, spec)
         if (target === null) {
           if (spec !== "effect" && !spec.startsWith("effect/")) wrong.push(`${relative(SRC, file)} imports ${spec}`)
         } else if (["core", "app", "tui", "cli"].includes(folder(target)) || target.endsWith("/web/server.ts")) {
