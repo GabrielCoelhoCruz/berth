@@ -30,8 +30,5 @@
     "vitest": "5.1.2",
     "typescript": "7.0.2",
     "@types/bun": "1.3.14"
-  },
-  "overrides": {
-    "effect": "4.2.0"
   }
 }
