@@ -69,6 +69,6 @@ answered() { for _ in {1..5}; do tmux send-keys -t "$S" 'echo E2E-LOGGED-IN-$((4
 check "Enter opens ssh and the remote shell answers" answered
 tmux send-keys -t $S exit Enter
 check "exit returns to the panel" "waitfor '› ◇ devbox'"
-check "berth ran plain ssh devbox" "grep -qx 'ssh devbox' $W/shim.log"
+check "berth ran plain ssh devbox, once" "[[ \$(cat $W/shim.log) == 'ssh devbox' ]]"
 check "sshd accepted one login" "[[ \$(grep -c 'Accepted publickey' $W/sshd.log) == 1 ]]"
 exit $failed
