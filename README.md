@@ -142,8 +142,9 @@ berth is a learning project for [Effect](https://effect.website) v4 and [Effect 
 
 ```sh
 bun run check   # tsc
-bun run test    # vitest under Bun (story, layer and real-frame tests); not `bun test`, which is a different runner
+bun run test    # vitest under Bun (story, layer and real-frame tests)
 bun scripts/build.ts   # one binary for this computer, in dist/
+bun run e2e     # the terminal panel and ssh, with a private sshd and tmux
 ```
 
 berth uses `effect` 4.2.0, with Effect UI from `effect/ui` and the terminal host from `@effect/ui-opentui` 4.2.0. The Effect team says the Effect UI API may still change in a minor release, so the versions are pinned.

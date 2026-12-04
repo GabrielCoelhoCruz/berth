@@ -1,0 +1,80 @@
+{
+  "source": "https://x.com/poteto",
+  "rounds": [
+    {
+      "date": "2026-12-03",
+      "covered": { "from": "2026-10-09", "to": "2026-12-03", "newestPostId": "2128593148456898836" },
+      "note": "Search window started 2026-09-01, but the 80-post limit (reposts included) reached back only to 2026-10-09. Read posts before 2026-10-09 next round.",
+      "items": [
+        {
+          "id": "2128593148456898836",
+          "url": "https://x.com/poteto/status/2128593148456898836",
+          "principle": "Unstructured text in a codebase is a liability; make the rule obvious in code so no text is needed.",
+          "decision": "applied",
+          "change": "bunfig.toml + scripts/use-vitest.ts make `bun test` stop with one clear line; the README note about it is removed.",
+          "evidence": "Before: `bun test` gave 14 failures. After: exit 1 with one line; `bun run test` still passes."
+        },
+        {
+          "id": "2111133080526495985",
+          "url": "https://x.com/poteto/status/2111133080526495985",
+          "principle": "Inverse pyramid: when you correct an agent, fix it in code first, then static checks, then prose, then human review.",
+          "decision": "applied",
+          "change": "src/architecture.test.ts checks which src/ folders import which, keeps domain and panel pure, and keeps server code out of the browser bundle. package.json drops the `overrides` pin of effect.",
+          "evidence": "Incident 29c7eb6 (web/server.ts imported ../tui/layers.ts): replayed, the test fails with the fix in its message. Incident 9ecf73d (the override kept effect 4.1.7 after the bump): without the override there is one effect copy, so no second version can drift."
+        },
+        {
+          "id": "O_zcc6Xl12g",
+          "url": "https://youtu.be/O_zcc6Xl12g",
+          "principle": "AIE talk: context through directory structure with banned imports; runtime verification through a reusable CLI driver; few comments; property tests for UI.",
+          "decision": "applied in part",
+          "change": "Folder import rules in src/architecture.test.ts. scripts/e2e-tui-ssh.sh (`bun run e2e`) is the reusable driver: private sshd, temp HOME, tmux, 7 checks, also in CI.",
+          "evidence": "E2E passes from source and from the binary; it fails when ssh hosts are off; it leaves no sshd after a SIGPIPE.",
+          "rejected": [
+            "Ban most comments: berth comments record OpenSSH and Bun facts, not workaround excuses; no incident.",
+            "Feature map: one screen, and the README key table already names each feature.",
+            "Property test (SshInclude round trip): reverted; in a mutation check it caught only what the example tests already caught."
+          ]
+        },
+        {
+          "id": "2125657724126138682",
+          "url": "https://x.com/poteto/status/2125657724126138682",
+          "principle": "Find the step where a human must still check the work, and let code do it.",
+          "decision": "applied",
+          "change": "The tmux + sshd E2E, run by hand in each review round so far, runs in CI on macOS and Linux.",
+          "evidence": "See the CI run on the PR. Linux had no hand test before."
+        },
+        {
+          "id": "2116191971714953262",
+          "url": "https://x.com/poteto/status/2116191971714953262",
+          "principle": "Make the easy thing the right thing, so agents with little context do it by default.",
+          "decision": "applied",
+          "change": "Same changes as above: the guard on `bun test`, the import rules, `bun run e2e`."
+        },
+        {
+          "id": "2118416074601545968",
+          "url": "https://x.com/poteto/status/2118416074601545968",
+          "principle": "A statechart makes the state machine in the code visible, so review checks intent; layer types, tests and model checking.",
+          "decision": "experiment",
+          "change": "None yet. Next: draw the statechart of src/panel/Panel.ts (confirm stop, wake and wait, open) and look for missing transitions."
+        },
+        {
+          "id": "2118613050462728659",
+          "url": "https://x.com/poteto/status/2118613050462728659",
+          "principle": "No software factory: good engineering and deterministic, token-efficient checks.",
+          "decision": "already aligned",
+          "change": "No orchestration added; this round adds only deterministic checks."
+        }
+      ],
+      "ignored": {
+        "reason": "No technical recommendation (product news, greetings, jokes) or reposts.",
+        "ids": [
+          "2128322135949205636", "2128278191341203879", "2126380197440344356", "2126120091318366369",
+          "2125729358698741853", "2125647237690843206", "2121323671587606654", "2120967515224609057",
+          "2120937105602040110", "2118053110203707701", "2116302165702783320", "2113745636382343364",
+          "2113723252942241975", "2113716185384784018", "2111186228662112448", "2110934095564054960",
+          "2108697834581340358", "2108689504811012135"
+        ]
+      }
+    }
+  ]
+}
