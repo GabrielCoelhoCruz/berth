@@ -32,3 +32,11 @@ jobs:
           out=$(BERTH_SSH_HOSTS=false "$GITHUB_WORKSPACE"/dist/berth-* list 2>&1)
           echo "$out"
           ! echo "$out" | grep -q -e "PRELOAD RAN" -e fk_api
+      # The terminal panel and the ssh hand-off, with real OpenSSH and tmux.
+      - run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y tmux openssh-server > /dev/null && sudo mkdir -p /run/sshd
+          else
+            brew install tmux > /dev/null
+          fi
+          scripts/e2e-tui-ssh.sh ./dist/berth-*

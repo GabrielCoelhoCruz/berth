@@ -17,7 +17,8 @@
     "berth": "bun src/cli/main.ts",
     "check": "tsc --noEmit",
     "test": "bun --bun vitest run",
-    "test:watch": "bun --bun vitest"
+    "test:watch": "bun --bun vitest",
+    "e2e": "scripts/e2e-tui-ssh.sh"
   },
   "dependencies": {
     "effect": "4.2.0",
